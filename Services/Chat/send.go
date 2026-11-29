@@ -282,11 +282,25 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 		log.Printf("chat: first-run forcing %s tool choice", req.ToolChoice.Name)
 	}
 	scheduledFire := kind == Storage.MessageKindScheduled
+	goalTurnEnabled := kind == "" && !unattended && envelope == nil && s.GoalsEnabled != nil && s.GoalsEnabled()
+	var replyTo string
+	if goalTurnEnabled {
+		if withTools && !firstRunPending {
+			req.Tools = append(req.Tools, goalTools...)
+		}
+		_ = s.Core.DB.SQL().QueryRow(`SELECT coalesce(json_extract(json_extract(blocks_json,'$[0].text'),'$.responsibility_id'),'') FROM (SELECT kind,blocks_json FROM messages WHERE agent_id=? AND seq<? AND kind IN ('','voice','ask_user','responsibility_notice') ORDER BY seq DESC LIMIT 1) WHERE kind='responsibility_notice'`, agentID, userSeq).Scan(&replyTo)
+	}
 	if scheduledFire {
 		req.Tools = withoutScheduleCreationTools(req.Tools)
 	}
 	delegated := envelope != nil && envelope.Delegated != nil
 	sysPrompt := BuildSystemPrompt(s.Core.DB.SQL(), agentID, systemPromptFor(profile, withTools), delegated)
+	if goalTurnEnabled && withTools {
+		sysPrompt += responsibilityPrompt
+	}
+	if replyTo != "" {
+		sysPrompt += "The user is replying to a responsibility notice. Direct them to its controls; do not perform the action separately.\n"
+	}
 	if firstRunPending {
 		sysPrompt += s.firstRunPrompt(agentID, withTools)
 		if firstRunName != "" {
@@ -377,6 +391,9 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	s.agentRun[agentID] = runID
 	launched = true
 	ctx, cancel := context.WithCancel(context.Background())
+	if goalTurnEnabled {
+		ctx = context.WithValue(ctx, goalTurnKey{}, goalTurn{assistantID, text, replyTo != ""})
+	}
 	threadID := runID
 	baseHops := 0
 	if envelope != nil {
@@ -396,6 +413,9 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	}
 	s.cancels[runID] = cancel
 	s.mu.Unlock()
+	if replyTo != "" {
+		s.Core.EmitEvent(Shared.EventUserReplied, map[string]string{"id": userID, "agent_id": agentID, "responsibility_id": replyTo, "message_id": userID})
+	}
 
 	started := Shared.SendResult{Ok: true, RunID: runID, UserMessageID: userID, AssistantMessageID: assistantID}
 	if prepared != nil {

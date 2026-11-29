@@ -63,8 +63,17 @@ func (s *Service) Set(key, value string) Shared.ActionResult {
 	if len(key) > 128 || len(value) > 4096 {
 		return Shared.ActionResult{Error: Shared.NewError(Shared.CodeBadInput, "Preference is too large")}
 	}
+	if strings.HasPrefix(key, "briefing.") {
+		return Shared.ActionResult{Error: Shared.NewError(Shared.CodeBadInput, "Use Daily briefing settings to change this preference.")}
+	}
 	if err := s.Core.DB.SetAppSetting(key, value); err != nil {
 		return Shared.ActionResult{Error: Shared.NewError(Shared.CodeStorage, err.Error())}
+	}
+	if key == Shared.ResponsibilityFlag {
+		s.Core.EmitEvent(Shared.EventResponsibilityFlag, value == "true")
+	}
+	if strings.HasPrefix(key, "location.") {
+		s.Core.EmitEvent(Shared.EventBriefingClock, nil)
 	}
 	return Shared.ActionResult{Ok: true}
 }

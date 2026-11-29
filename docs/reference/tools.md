@@ -45,6 +45,18 @@ actionable message instead of waiting for approval nobody can give.
 | `list_scheduled` | Lists the agent's scheduled tasks. |
 | `cancel_scheduled` | Cancels a scheduled task. |
 
+## Responsibilities
+
+Available when [Responsibilities](../guides/responsibilities.md) is enabled.
+
+| Tool | Where it runs | What it does |
+|---|---|---|
+| `create_responsibility`, `update_responsibility` | Interactive chat | Create or edit this agent’s goal, criteria, and triggers. A suggestion starts as a draft. |
+| `list_responsibilities` | Interactive chat or silent run | List this agent’s open goals. |
+| `save_artifact` | Silent run | Save a validated Markdown result and return its `artifact:<id>` evidence reference. |
+| `report_run` | Silent run | Propose progress, waiting, a block, or completion. The backend validates evidence and the target before applying the report. |
+| `request_approval` | Silent run | End the run with an exact `email_send` draft for user review. Only the approval card can authorize the send. |
+
 ## Documents and artifacts
 
 | Tool | What it does |

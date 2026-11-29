@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { Events } from '@wailsio/runtime'
 
 type UnreadStore = {
   counts: Record<string, number>
@@ -62,4 +63,23 @@ export function markUnread(agentID: string) {
 
 export function clearUnread(agentID: string) {
   useUnreadStore.getState().clear(agentID)
+}
+
+export function subscribeChatUnread(visibleAgent: string | null) {
+  const markIfUnseen = (agent?: string) => {
+    if (agent && agent !== visibleAgent) markUnread(agent)
+  }
+  const finished = Events.On('chat:run_finished', event => {
+    const run = event.data ?? event
+    if (run.status !== 'cancelled') markIfUnseen(run.agent_id)
+  })
+  const notice = Events.On('chat:message', event => {
+    const msg = event.data
+    if (msg?.received) {
+      if (!msg.quiet) markIfUnseen(msg.agent_id)
+      return
+    }
+    if (msg?.kind === 'responsibility_notice' && !msg.folded) markIfUnseen(msg.agent_id)
+  })
+  return () => { finished(); notice() }
 }

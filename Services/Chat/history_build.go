@@ -42,6 +42,13 @@ func (s *Service) buildHistory(agentID string, throughSeq int, budgetTokens int6
 			// JSON here would only add noise.
 			continue
 		}
+		if m.Kind == Storage.MessageKindResponsibilityNotice {
+			// App-written responsibility cards replay as one compact line so a
+			// user who replies "yes, send it" is understood; never replay the
+			// card JSON.
+			appendMerged(&out, Protocol.RoleAssistant, []Protocol.Block{{Type: Protocol.BlockText, Text: "[" + strings.Join(strings.Fields(m.Text), " ") + "]"}})
+			continue
+		}
 		if m.Kind == "steering" {
 			// A steer row is a user turn wearing a hidden costume; it can
 			// never be the answer to a tool call, so it is replayed as text

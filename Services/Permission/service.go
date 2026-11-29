@@ -361,6 +361,9 @@ func Request(ctx context.Context, svc *Service, agentID, agentName, tool, comman
 	// replying is what lets the agent ask permission and finish the work. The
 	// routine must not fail silently, and it must not look like a user refusal.
 	if Shared.IsUnattended(ctx) {
+		if Shared.DeferToRun(ctx, tool) {
+			return Deferred, nil
+		} // the responsibility owns the blocked card
 		if nid, uerr := uuid.NewV7(); uerr == nil {
 			if serr := svc.Core.DB.InsertPermissionNotice(Storage.PermissionNotice{
 				ID:        nid.String(),

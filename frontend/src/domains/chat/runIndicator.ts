@@ -115,8 +115,16 @@ export function useRunIndicator(
         patchRun(agentID, { runID: payload?.run_id ?? null })
       }),
       Events.On('chat:message', (event: any) => {
-        const payload = (event?.data ?? event) as { agent_id?: string } | undefined
+        const payload = (event?.data ?? event) as { agent_id?: string; kind?: string; received?: boolean } | undefined
         void invalidate(agentsKey)
+        if (payload?.kind === 'responsibility_notice') {
+          void invalidate(['chat', payload.agent_id ?? agentID, 'history'])
+          return
+        }
+        if (payload?.received) {
+          void invalidate(['chat', payload.agent_id ?? agentID, 'history'])
+          return
+        }
         if (payload?.agent_id && payload.agent_id !== agentID) {
           patchRun(payload.agent_id, { runActive: true })
           return

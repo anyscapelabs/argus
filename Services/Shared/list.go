@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anyscapelabs/argus/Keyring"
+	"github.com/anyscapelabs/argus/Models"
 	"github.com/anyscapelabs/argus/Net"
 	"github.com/anyscapelabs/argus/Provider"
 	"github.com/anyscapelabs/argus/Storage"
@@ -24,6 +25,7 @@ const (
 )
 
 type LiveModel struct {
+	Cost       *Models.Cost // optional gateway-advertised USD per million tokens
 	ID         string
 	Name       string
 	ContextLen int64

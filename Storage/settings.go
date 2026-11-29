@@ -22,7 +22,11 @@ func migration7(db *DB) error {
 }
 
 func (db *DB) SetAppSetting(key, value string) error {
-	_, err := db.conn.Exec(
+	return WriteAppSetting(db.conn, key, value)
+}
+
+func WriteAppSetting(q RowsDB, key, value string) error {
+	_, err := q.Exec(
 		`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
 		key, value, time.Now().UnixMilli(),

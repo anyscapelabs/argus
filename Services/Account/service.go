@@ -27,7 +27,8 @@ const (
 )
 
 type Service struct {
-	Core *Shared.Core
+	BeforeTenantChange func() func()
+	Core               *Shared.Core
 }
 
 const offlineGrace = 7 * 24 * time.Hour
@@ -39,6 +40,17 @@ func (s *Service) SaveKey(key string) Shared.SaveAccountKeyResult {
 	if !strings.HasPrefix(key, keyCheck) {
 		return Shared.SaveAccountKeyResult{
 			Error: Shared.NewError(Shared.CodeKeyFormat, "This doesn't look like an Argus agent key. Keys start with 'asp_live' — copy the full key from the dashboard."),
+		}
+	}
+	// A replacement key must prove its identity before any default-on job
+	// can send this install's cached facts to the router under that key.
+	if previous, _ := Keyring.GetSecret(keyRef); previous != key && s.Core != nil && s.Core.DB != nil {
+		if s.BeforeTenantChange != nil {
+			release := s.BeforeTenantChange()
+			defer release()
+		}
+		if e := s.Core.DB.DeleteAccountEntitlements(); e != nil {
+			return Shared.SaveAccountKeyResult{Error: Shared.NewError(Shared.CodeStorage, e.Error())}
 		}
 	}
 	if err := Keyring.SetSecret(keyRef, key); err != nil {
@@ -65,6 +77,10 @@ func (s *Service) GetKeyStatus() Shared.KeyStatusResult {
 }
 
 func (s *Service) DeleteKey() Shared.SaveAccountKeyResult {
+	if s.BeforeTenantChange != nil {
+		release := s.BeforeTenantChange()
+		defer release()
+	}
 	err := Keyring.DeleteSecret(keyRef)
 	if err != nil && !errors.Is(err, Keyring.ErrNotFound) {
 		return Shared.SaveAccountKeyResult{
@@ -215,7 +231,9 @@ func (s *Service) Entitlements(serverURL string) Shared.EntitlementsView {
 	// different account than the one that last paired on this machine, the
 	// previous tenant's local data is gone now — never visible to the new
 	// pairing. Same tenant / fresh install: nothing is purged.
-	_ = s.isolateAccount(view.User.ID)
+	if e := s.isolateAccount(view.User.ID); e != nil {
+		return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeStorage, e.Error())}
+	}
 	// Point the model-traffic provider at the same backend this key paired
 	// with, honoring VITE_ARGUS_API_URL in dev (D5).
 	_ = s.saveProviderOverride(serverURL)

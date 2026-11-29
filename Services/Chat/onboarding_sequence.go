@@ -166,6 +166,7 @@ func (s *Service) runOnboardingSequence(agentID string) {
 				return
 			}
 			_ = s.Core.DB.SetAppSetting(firstRunSettingKey, firstRunStateDone)
+			s.appendOnboardingText(agentID, "I'll check in here at 8:00 on weekdays when something needs your attention. You can change the time in Settings.")
 			return
 
 		default:

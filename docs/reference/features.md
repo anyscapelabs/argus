@@ -75,7 +75,19 @@ Tool execution is routed through chat dispatch with activity events, result hand
 - Durable routines and reminders stored in SQLite (`scheduled_tasks`, `scheduled_runs`).
 - Due-task scanning, coalescing/backoff behavior, and recovery of missed work after restarts/offline periods.
 - Scheduled runs execute as unattended chat wakes.
-- Schedule changes and run outcomes emit events/notifications.
+- Schedule changes and run outcomes emit events. Committed assistant output reaches `Services.Notifications` once; it uses the saved message text and agent profile name, honors `argus-notifications`, `muted_agent_ids`, task/agent switches, and click-through to `notification:open`.
+
+## Daily briefing
+
+**Primary areas:** `Services/Briefing/`, `Storage/briefings.go`, `frontend/src/domains/briefing/BriefingSettings.tsx`
+
+A built-in briefing runs at 08:00 local time on selected weekdays; weekends are opt-in. It collects bounded read-only facts, validates a teammate-voice message, saves `daily_briefings` and `briefing_items`, and inserts one ordinary assistant message into the default agent's chat. It neither creates a scheduled task nor starts an agent run. An empty selected day is skipped by default or emits `Nothing urgent today.` when `nothing_urgent` is selected. Fixed offers can create a draft responsibility only. Persisted publication, `notification_claimed`, `notified_at`, `chat_message_id`, and `chat_text` prevent duplicate delivery across restarts. The first-ever message is exactly `Good morning. Here's what I've been taking care of.`
+
+## Responsibilities
+
+**Primary areas:** `Services/Responsibility/`, `Storage/responsibilities.go`, `frontend/src/domains/responsibility/`
+
+The [Responsibilities guide](../guides/responsibilities.md) covers finite goals that survive restarts, silent runs that save evidence in the agent’s panel, and single-use approvals for Gmail sends. Enable the feature in My Profile.
 
 ## Artifacts
 
@@ -136,7 +148,7 @@ Tool execution is routed through chat dispatch with activity events, result hand
 
 **Primary areas:** `frontend/src/App.tsx`, `frontend/src/pages/*`, `frontend/src/components/*`, `frontend/src/domains/*`
 
-- Main pages/flows: sign-in/onboarding, home, chat, integrations, settings (appearance, notifications, browser, permissions, usage, profile, billing).
+- Main pages/flows: sign-in/onboarding, chat, integrations, settings (appearance, notifications, browser, permissions, usage, profile, billing).
 - Chat transcript UI with cards for permissions, MCP connect, browser takeover, ask-user, artifacts, and voice-related content.
 - React Query-based data fetching/caching with event-driven invalidation from backend runtime events.
 - Theme/accent support and desktop-oriented layout (sidebar, toolbar, overlays).

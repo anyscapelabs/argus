@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/anyscapelabs/argus/Services/MCP"
+	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
 )
 
@@ -53,6 +54,9 @@ func BuildAgentMCPTools(ctx context.Context, db *sql.DB, mgr *MCP.Manager, agent
 		}
 
 		for _, t := range client.Tools() {
+			if Shared.AccessTierCap(ctx) != "" && (checkAccessTier(clampAccessTier(ctx, c.AccessLevel), t) != nil || (!t.ReadOnly && !strings.Contains(strings.ToLower(t.Name), "draft"))) {
+				continue
+			}
 			desc := t.Description
 			if c.AccountEmail != "" {
 				desc = fmt.Sprintf("[%s | access:%s] %s", c.AccountEmail, c.AccessLevel, desc)

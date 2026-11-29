@@ -94,7 +94,7 @@ func TestGmailAPISuccessPath(t *testing.T) {
 			}
 			gotSend.body = string(raw)
 			_, _ = w.Write([]byte(`{"id":"draft_1","message":{"id":"pending"}}`))
-		case strings.Contains(r.URL.Path, "/drafts/draft_1/send"):
+		case r.URL.Path == "/gmail/v1/users/me/drafts/send":
 			var req struct {
 				ID string `json:"id"`
 			}

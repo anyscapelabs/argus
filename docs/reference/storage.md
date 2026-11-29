@@ -22,7 +22,7 @@ Argus uses four storage layers:
   - `journal_mode=WAL`
   - `busy_timeout=5000`
   - `foreign_keys=ON`
-- **Migrations:** versioned with `PRAGMA user_version` in `Storage/migrations.go` (migrations 1–21 at the time of writing).
+- **Migrations:** versioned with `PRAGMA user_version` in `Storage/migrations.go`.
 
 ### Schema overview
 
@@ -41,7 +41,7 @@ The tables below are grouped by purpose. For exact columns and migration details
 - **`messages`**: persisted conversation turns.
   - Key fields: `id`, `agent_id`, `seq`, `role` (`user`/`assistant`), `blocks_json`, `text`, `status`, `stop_reason`, `model_ref`, timestamps, `error_message`, `error_code`, `kind`.
   - Status values include `complete`, `streaming`, `error`, `cancelled`, `interrupted`.
-  - Message kinds include `steering`, `scheduled`, `delegated`, `tool_round`, and `file_write` (`Storage/messages.go`).
+  - Message kinds include `steering`, `scheduled`, `delegated`, `tool_round`, `file_write`, and `responsibility_notice` (`Storage/messages.go`).
 - **`seq_counters`**: per-agent next sequence number for ordered message insertion.
 - **`model_requests`**: per-request telemetry and audit data (provider/model/adapter, attempt, context size, status, stop/error info, HTTP/provider IDs, token usage, cost, timings, usage source).
 
@@ -77,6 +77,28 @@ Artifact bodies are stored in SQLite. Deck artifacts may also have a generated `
 
 - **`scheduled_tasks`**: routines and reminders (`kind`, title/prompt, schedule JSON, `next_run_at`, last run/status, paused flags, timestamps).
 - **`scheduled_runs`**: execution records linked to tasks (`status`, error, `started_at`, `completed_at`, related message/run context).
+
+#### Daily briefing
+
+Migrations 26–27 add `daily_briefings`, `briefing_items`, and chat-publication fields. `daily_briefings` stores local date/timezone, trigger, status, safe `content_json`, `snapshot_json`, evidence count, model/cost, timestamps, notification state, and chat-publication state. `notified_at`, `notification_claimed`, `chat_message_id`, `chat_text`, and a unique non-manual `(local_date)` index make publication idempotent. `briefing_items` retains every collected fact, score/signals/reasons, inclusion, source reference, and optional draft responsibility. Briefing state uses `briefing.*` settings and is retained for 90 days. Account changes cancel/drain work and purge briefing tables, linked chat messages, and `briefing.*` settings.
+
+#### Responsibilities
+
+Migration 25 adds the following account-scoped state. The `responsibilities_enabled` key in `app_settings` controls whether goals can run.
+
+| Table | What a row records |
+|---|---|
+| `responsibilities` | One agent’s goal, criteria, status/reason, progress, next action/due time, deadline, daily budget counters, and version. `origin_message_id` links the creation chip to the original chat reply. |
+| `responsibility_triggers` | A schedule or an exact event filter. `cursor_json` stores Gmail history positions by connection for this trigger. |
+| `responsibility_runs` | One bounded execution: trigger, timestamps, stop reason, report, rounds, tool calls, token counts, cost, and error. At most one open run per goal. |
+| `responsibility_events` | Transitions, matching events, wakes, and notices. Unique `dedupe_key` values make redelivery idempotent. |
+| `responsibility_approvals` | The frozen action kind, payload, hash, expiry, decision, and `action_id`. Only one approval can be pending per goal. `resolved_at` records the decision; `settled_at` records settlement of an approved send. |
+
+`artifacts.responsibility_id` links results to their goal. The goal detail query lists these documents; the ordinary chat artifact query excludes them. A confirmed send is backed by an `action_receipts` row for the linked `actions` entry.
+
+A run claim reserves spend, advances the due time by a five-minute lease, and inserts the open run in one transaction. Normal settlement refunds unused spend. Goal transitions check the prior status and version; associated events, approvals, and any `responsibility_notice` row commit together before the UI is notified. On restart, open runs are marked `abandoned` and retain their reservation. An unsettled approval is reconciled from the ledger, without another provider send.
+
+Daily cleanup prunes runs and events older than 90 days, keeping at least the latest 20 entries of each type per goal. Switching tenants cancels and drains goal workers before purging the five tables, linked artifacts, and action history.
 
 #### MCP and agent coordination
 

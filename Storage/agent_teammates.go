@@ -218,7 +218,7 @@ func ListAgentSummaries(db *sql.DB) ([]AgentSummary, error) {
 			SELECT MAX(latest.seq)
 			FROM messages latest
 			WHERE latest.agent_id = p.id
-			  AND (latest.kind = '' OR latest.kind = 'voice' OR latest.kind = 'file_write')
+			  AND latest.kind IN ('','voice','file_write','responsibility_notice')
 			  AND NOT (latest.role = 'user' AND latest.kind = '' AND TRIM(latest.text) = '')
 			  AND NOT (latest.role = 'assistant' AND latest.kind = '' AND latest.status <> 'streaming'
 			           AND TRIM(COALESCE(latest.text, '')) = ''

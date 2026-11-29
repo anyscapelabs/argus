@@ -6,7 +6,7 @@ import { SlScreenDesktop } from 'react-icons/sl'
 import type { ComponentType } from 'react'
 import { useAppVersion } from '../../domains/updater/hooks'
 
-export type SettingsTab = 'usage' | 'billing' | 'appearance' | 'profile' | 'notifications' | 'browser' | 'permissions' | 'updates'
+export type SettingsTab = 'usage' | 'billing' | 'appearance' | 'profile' | 'notifications' | 'briefing' | 'browser' | 'permissions' | 'updates'
 
 type SettingsItem = {
   tab: SettingsTab
@@ -21,6 +21,7 @@ const SECTIONS: { title: string; items: SettingsItem[] }[] = [
       { tab: 'profile', label: 'Profile', icon: IoPersonCircleOutline },
       { tab: 'appearance', label: 'Appearance', icon: IoSunnyOutline },
       { tab: 'notifications', label: 'Notifications', icon: FaBell },
+      { tab: 'briefing', label: 'Daily briefing', icon: IoSunnyOutline },
     ],
   },
   {

@@ -202,6 +202,11 @@ func (s *Service) DeleteAgent(id string) Shared.ActionResult {
 	if id == "" || id == defaultAgentProfileID || id == Storage.GlobalMemoryAgentID {
 		return Shared.ActionResult{Error: Shared.NewError(Shared.CodeBadInput, "This agent cannot be deleted")}
 	}
+	if s.BeforeAgentDelete != nil {
+		if err := s.BeforeAgentDelete(id); err != nil {
+			return Shared.ActionResult{Error: Shared.NewError(Shared.CodeStorage, err.Error())}
+		}
+	}
 	if err := s.Core.DB.DeleteAgentProfile(id); err != nil {
 		return Shared.ActionResult{Error: Shared.NewError(Shared.CodeStorage, err.Error())}
 	}

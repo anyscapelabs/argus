@@ -54,6 +54,21 @@ const (
 	// build newer than the running one, so an open "This App" page offers the
 	// Update button without the user pressing "Check for update" first.
 	EventUpdatesAvailable = "updates:available"
+	// Responsibility Engine events. responsibility:updated is silent panel
+	// invalidation; run_started/run_finished drive the tray dot only; only
+	// chat:message with kind responsibility_notice reaches chat (3 notices).
+	EventResponsibilityUpdated     = "responsibility:updated"
+	EventBriefingUpdated           = "briefing:updated"
+	EventBriefingClock             = "briefing:clock"
+	EventResponsibilityFlag        = "responsibility:setting"
+	ResponsibilityFlag             = "responsibilities_enabled"
+	EventResponsibilityRunStarted  = "responsibility:run_started"
+	EventResponsibilityRunFinished = "responsibility:run_finished"
+	// Cross-service wake-ups.
+	EventUserReplied        = "user.replied"
+	EventMCPConnected       = "mcp.connected"
+	EventApprovalResolved   = "approval.resolved"
+	EventGmailEmailReceived = "gmail.email_received"
 )
 
 const (

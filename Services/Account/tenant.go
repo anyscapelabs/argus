@@ -1,7 +1,10 @@
 package Account
 
 import (
+	"database/sql"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
@@ -32,12 +35,21 @@ func (s *Service) isolateAccount(userID string) error {
 		return nil
 	}
 	if prev != "" {
+		if s.BeforeTenantChange != nil {
+			release := s.BeforeTenantChange()
+			defer release()
+		}
 		if err := db.PurgeAccountTables(); err != nil {
 			return err
 		}
 		_ = db.RemoveProviderConfig(Shared.RouterProviderID)
 	}
-	return db.SetAppSetting(tenantSettingKey, userID)
+	return db.WithTx(func(tx *sql.Tx) error {
+		if e := Storage.WriteAppSetting(tx, "briefing.setup_at", strconv.FormatInt(time.Now().UnixMilli(), 10)); e != nil {
+			return e
+		}
+		return Storage.WriteAppSetting(tx, tenantSettingKey, userID)
+	})
 }
 
 // saveProviderOverride records where model traffic should go: the backend

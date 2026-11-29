@@ -287,9 +287,7 @@ func TestRepairToolPairsMergesModelTurnsAroundDroppedCarrier(t *testing.T) {
 	}
 }
 
-func TestRepairHistoryTurnsDropsLeadingModelTurns(t *testing.T) {
-	// A trimmed window can open on an assistant call; Gemini needs a user
-	// turn before any function call.
+func TestRepairHistoryTurnsPreservesLeadingPlainAssistantAndDropsOrphanedTools(t *testing.T) {
 	out := []Protocol.Message{
 		msg(Protocol.RoleAssistant, toolUse("browser")),
 		msg(Protocol.RoleUser, toolResult()),
@@ -297,8 +295,12 @@ func TestRepairHistoryTurnsDropsLeadingModelTurns(t *testing.T) {
 		msg(Protocol.RoleUser, text("hello")),
 	}
 	got := repairHistoryTurns(out)
-	if len(got) != 1 || got[0].Role != Protocol.RoleUser || got[0].Blocks[0].Text != "hello" {
-		t.Fatalf("window should restart at the first user turn, got %+v", got)
+	if len(got) != 2 || got[0].Role != Protocol.RoleAssistant || got[0].Blocks[0].Text != "done" || got[1].Role != Protocol.RoleUser {
+		t.Fatalf("plain assistant text should survive, got %+v", got)
+	}
+	plain := repairHistoryTurns([]Protocol.Message{msg(Protocol.RoleAssistant, text("morning")), msg(Protocol.RoleUser, text("hello"))})
+	if len(plain) != 2 || plain[0].Blocks[0].Text != "morning" {
+		t.Fatalf("leading plain assistant dropped, got %+v", plain)
 	}
 }
 

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Events } from '@wailsio/runtime'
+import * as NotificationsService from '../bindings/github.com/anyscapelabs/argus/Services/Notifications/service.js'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { FiWifiOff } from 'react-icons/fi'
@@ -14,12 +15,15 @@ import Spinner from './components/Spinner'
 import { usePairing, useAccount } from './domains/account/hooks'
 import { useRunIndicator, type RunIndicator } from './domains/chat/runIndicator'
 import { createCoalescedInvalidator } from './domains/chat/invalidate'
-import { clearUnread, markUnread, useUnreadStore } from './domains/chat/unread'
+import { clearUnread, subscribeChatUnread, useUnreadStore } from './domains/chat/unread'
+import { subscribeGoalEvents } from './domains/responsibility/hooks'
+import { subscribeBriefings } from './domains/briefing/hooks'
 import { useThemeMode, useAccent } from './lib/theme'
 
 const Onboarding = lazy(() => import('./pages/Onboarding'))
 const SignIn = lazy(() => import('./pages/SignIn'))
 const Chat = lazy(() => import('./pages/Chat'))
+const BriefingSettings = lazy(() => import('./domains/briefing/BriefingSettings'))
 const Usage = lazy(() => import('./pages/Usage'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Appearance = lazy(() => import('./pages/Appearance'))
@@ -47,6 +51,8 @@ export default function App() {
   const [activeAgent, setActiveAgent] = useState('default')
   const [settingsReturn, setSettingsReturn] = useState<'chat' | 'integrations'>('chat')
   const [integrationsReturn, setIntegrationsReturn] = useState<'chat'>('chat')
+  const [requestedMessage, setRequestedMessage] = useState<{ messageID: string; nonce: number }>()
+  const tenant = pairing.status === 'valid' ? (account?.user?.id ?? '') : ''
   const [activeIntegration, setActiveIntegration] = useState<string | null>(null)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('usage')
 
@@ -70,6 +76,7 @@ export default function App() {
   }, [])
 
   const openAgent = (id: string) => {
+    setRequestedMessage(undefined)
     clearUnread(id)
     setActiveAgent(id)
     setPage('chat')
@@ -92,9 +99,11 @@ export default function App() {
   useEffect(() => {
     if (!booted || pairing.status === 'valid') return
     if (page === 'chat' || page === 'settings' || page === 'integrations' || page === 'integration') {
+      setRequestedMessage(undefined); setOpenArtifact(null)
+      qc.removeQueries({ queryKey: ['briefing'] })
       setPage(pairing.status === 'invalid' ? 'onboarding' : 'signin')
     }
-  }, [booted, pairing.status, page])
+  }, [booted, pairing.status, page, qc])
 
   // Warm the chat chunk while the operator is still pairing, so the swap from
   // onboarding to the conversation never stalls on a suspended page.
@@ -106,6 +115,8 @@ export default function App() {
   useEffect(() => {
     const invalidateAll = () => qc.invalidateQueries()
     const unsubs = [
+      subscribeGoalEvents(qc),
+      subscribeBriefings(qc),
       Events.On('providers:changed', invalidateAll),
       Events.On('selections:changed', invalidateAll),
       Events.On('slots:changed', invalidateAll),
@@ -114,6 +125,22 @@ export default function App() {
     ]
     return () => unsubs.forEach((u) => u())
   }, [qc])
+
+  useEffect(() => {
+    let live = true
+    const unsubscribe = Events.On('notification:open', () => {
+      void (async () => {
+        const destination = await NotificationsService.TakeOpen()
+        if (!live || !destination) return
+            setOpenArtifact(null)
+        clearUnread(destination.agent_id)
+        setActiveAgent(destination.agent_id)
+        setPage('chat')
+        setRequestedMessage({ messageID: destination.message_id, nonce: Date.now() })
+      })()
+    })
+    return () => { live = false; unsubscribe() }
+  }, [])
 
   useEffect(() => {
     const unsubscribe = Events.On(Time, (event) => {
@@ -134,15 +161,8 @@ export default function App() {
     if (page === 'chat') clearUnread(activeAgent)
   }, [page, activeAgent])
 
-  useEffect(() => {
-    const unsubscribe = Events.On('chat:run_finished', (event: any) => {
-      const payload = (event?.data ?? event) as { agent_id?: string; status?: string } | undefined
-      if (!payload?.agent_id || payload.status === 'cancelled') return
-      if (page === 'chat' && payload.agent_id === activeAgent) return
-      markUnread(payload.agent_id)
-    })
-    return unsubscribe
-  }, [page, activeAgent])
+  useEffect(() => subscribeChatUnread(page === 'chat' ? activeAgent : null), [page, activeAgent])
+  useEffect(() => { void NotificationsService.Viewing(page === 'chat' ? activeAgent : '') }, [page, activeAgent])
 
   const artifactOverlay = openArtifact ? (
     <div className="fixed inset-0 z-50">
@@ -222,7 +242,7 @@ export default function App() {
           ) : page === 'integrations' ? (
             <div className="flex min-h-0 flex-1">
               <Sidebar
-                mode={sidebarMode}
+                                mode={sidebarMode}
                 collapsed={sidebarCollapsed}
                 onCollapsedChange={setSidebarCollapsed}
                 onToggleSettings={() => {
@@ -259,7 +279,7 @@ export default function App() {
           ) : page === 'integration' ? (
             <div className="flex min-h-0 flex-1">
               <Sidebar
-                mode={sidebarMode}
+                                mode={sidebarMode}
                 collapsed={sidebarCollapsed}
                 onCollapsedChange={setSidebarCollapsed}
                 onToggleSettings={() => {
@@ -309,6 +329,7 @@ export default function App() {
                 {settingsTab === 'profile' && <Profile onManageBilling={() => setSettingsTab('billing')} />}
                 {settingsTab === 'appearance' && <Appearance />}
                 {settingsTab === 'notifications' && <Notifications />}
+                {settingsTab === 'briefing' && <BriefingSettings tenant={tenant} connect={id => { setActiveIntegration(id); setPage('integration'); setSidebarMode('main') }} />}
                 {settingsTab === 'browser' && <BrowserSettings />}
                 {settingsTab === 'permissions' && <Permissions />}
                 {settingsTab === 'billing' && <Billing />}
@@ -318,7 +339,7 @@ export default function App() {
           ) : (
             <div className="relative flex min-h-0 flex-1">
               <Sidebar
-                mode={sidebarMode}
+                                mode={sidebarMode}
                 collapsed={sidebarCollapsed}
                 onCollapsedChange={setSidebarCollapsed}
                 onToggleSettings={() => {
@@ -336,7 +357,7 @@ export default function App() {
                   setSidebarMode('main')
                 }}
                 onOpenChat={() => setPage('chat')}
-                agentActive={true}
+                agentActive={page === 'chat'}
                 activeAgent={activeAgent}
                 unread={unread}
                 onSelectAgent={openAgent}
@@ -346,11 +367,15 @@ export default function App() {
                 }}
               />
               <Chat
+                openProfile={() => { setSettingsReturn('chat'); setSettingsTab('profile'); setPage('settings') }}
+                reconnect={() => {setActiveIntegration('gmail'); setPage('integration')}}
                 key={activeAgent}
                 agentID={activeAgent}
                 indicator={indicator}
                 invalidate={chatInvalidator.invalidate}
                 onOpenArtifact={(id) => setOpenArtifact(id)}
+                requestedMessage={requestedMessage}
+                onMessageShown={() => setRequestedMessage(undefined)}
               />
               {artifactOverlay}
             </div>

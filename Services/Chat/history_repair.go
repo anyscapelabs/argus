@@ -52,10 +52,9 @@ func withoutErroredPairs(out []Protocol.Message) []Protocol.Message {
 }
 
 // repairHistoryTurns pairs tool calls with their responses and then makes the
-// transcript open on a user turn. Gemini needs a user turn ahead of any
-// function call, so a window that opens on an assistant turn is cut back to
-// its first user turn; cutting the head can orphan the next half of a pair, so
-// the repair runs again until the head is stable.
+// transcript preserves plain assistant text while dropping orphaned tool
+// halves; cutting the head can orphan the next half of a pair, so the repair
+// runs again until the head is stable.
 func repairHistoryTurns(out []Protocol.Message) []Protocol.Message {
 	out = repairToolPairs(out)
 	for pass := 0; pass < 8; pass++ {
@@ -185,18 +184,17 @@ func resultsFirst(in []Protocol.Message) []Protocol.Message {
 	return out
 }
 
-// trimLeadingModelTurns drops any assistant turns at the head of the
-// transcript. Gemini requires a function call turn to come immediately after
-// a user turn or a function response turn, so a window that the token budget
-// or the 40-row ceiling trimmed to open on an assistant message (with or
-// without a tool call in it) is rejected outright. Dropping the turn costs a
-// little context; sending it costs the whole request.
+// trimLeadingModelTurns preserves plain assistant text while dropping
+// orphaned tool halves. Gemini requires a function call turn to come
+// immediately after a user turn or a function response turn.
 func trimLeadingModelTurns(in []Protocol.Message) []Protocol.Message {
 	i := 0
 	for i < len(in) && in[i].Role != Protocol.RoleUser {
+		if !carriesToolUse(in[i]) && !carriesToolResult(in[i]) {
+			break
+		}
 		i++
 	}
-	// A leading user message that is only tool results has lost its call.
 	for i < len(in) && isToolCarrier(in[i]) {
 		i++
 	}

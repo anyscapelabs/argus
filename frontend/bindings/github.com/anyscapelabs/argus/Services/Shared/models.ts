@@ -405,6 +405,10 @@ export interface LiveFunctionDeclaration {
 }
 
 export interface LiveModel {
+    /**
+     * optional gateway-advertised USD per million tokens
+     */
+    "Cost": Models$0.Cost | null;
     "ID": string;
     "Name": string;
     "ContextLen": number;

@@ -42,7 +42,7 @@ type ActionReconciliation struct {
 	RecordedAt int64  `json:"recorded_at"`
 }
 
-func CreateAction(db *sql.DB, a Action) error {
+func CreateAction(db RowsDB, a Action) error {
 	now := time.Now().UnixMilli()
 	if a.CreatedAt == 0 {
 		a.CreatedAt = now

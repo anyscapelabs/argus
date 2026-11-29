@@ -11,8 +11,14 @@ import { FiMoreHorizontal } from 'react-icons/fi'
 import { TiDocumentText } from 'react-icons/ti'
 import AgentAvatar from '../AgentAvatar'
 import EditAgentCard from '../EditAgentCard'
+import ResponsibilitiesPanel from '../../domains/responsibility/ResponsibilitiesPanel'
+import type { Link } from '../../domains/briefing/api'
 
 type RightPanelProps = {
+  source?: Link
+  openProfile?: () => void
+  goalsEnabled?: boolean
+  showGoals?: boolean
   agentID?: string
   onClose?: () => void
   agentName?: string
@@ -21,7 +27,7 @@ type RightPanelProps = {
 
 const TABS = ['Details', 'Routines', 'Artifacts']
 
-export default function RightPanel({ agentID = 'default', onClose, onOpenArtifact }: RightPanelProps) {
+export default function RightPanel({ agentID = 'default', onClose, onOpenArtifact, goalsEnabled, showGoals, source, openProfile }: RightPanelProps) {
   const { data: profile } = useAgentProfile(agentID)
   const saveProfile = useSaveAgentProfile()
   const { data: routines, isLoading: routinesLoading, error: routinesError } = useScheduledTasks(agentID)
@@ -29,7 +35,8 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
   const { status, now } = useAgentStatus(agentID)
   const setTaskPaused = useSetTaskPaused()
   const [agentName, setAgentName] = useState('Argus')
-  const [active, setActive] = useState(TABS[0])
+  const [active, setActive] = useState(source?.kind === 'routine' ? 'Routines' : (showGoals && (goalsEnabled || source?.kind === 'responsibility')) ? 'Responsibilities' : TABS[0])
+  useEffect(() => { if (showGoals && goalsEnabled) setActive('Responsibilities') }, [showGoals, goalsEnabled])
   const [editOpen, setEditOpen] = useState(false)
 
   useEffect(() => {
@@ -109,7 +116,7 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
       </div>
 
       <div className="mt-2 flex flex-wrap justify-center gap-1 px-3 py-2">
-        {TABS.map((tab) => (
+        {(goalsEnabled ? [...TABS, 'Responsibilities'] : TABS).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -126,6 +133,7 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
+        {active === 'Responsibilities' && (goalsEnabled ? <ResponsibilitiesPanel agent={agentID} initialID={source?.kind === 'responsibility' ? source.id : undefined} open={onOpenArtifact} /> : goalsEnabled === false && <button className="text-sm underline" onClick={openProfile}>Turn on Responsibilities in Profile to review this goal.</button>)}
         {active === 'Details' && (
           <div className="overflow-hidden rounded-lg border border-secondary bg-secondary">
             <div className="flex items-center justify-between px-3 py-2">
@@ -175,7 +183,7 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
             {routines && routines.length > 0 && (
               <div className="overflow-hidden rounded-lg border border-secondary bg-secondary">
                 {routines.map((r, i) => (
-                  <div key={r.id}>
+                  <div key={r.id} className={r.id === source?.id ? 'border-l-2 border-accent' : undefined} ref={el => { if (el && r.id === source?.id) el.scrollIntoView({ block: 'nearest' }) }}>
                     {i > 0 && <div className="mx-3 border-t border-secondary" />}
                     <div className="flex items-center justify-between gap-3 px-3 py-2">
                       <div className="flex min-w-0 flex-col">

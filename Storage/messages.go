@@ -61,6 +61,13 @@ const MessageKindFileWrite = "file_write"
 // not words anyone said.
 const MessageKindAskUser = "ask_user"
 
+// MessageKindResponsibilityNotice marks an app-written card emitted by the
+// Responsibility engine's notifier. Assistant-role row in the owning agent's
+// chat; blocks_json holds a typed card payload (kind, responsibility_id,
+// approval_id, action_id). Never model prose. Only blocked / approved /
+// cancelled reach chat. Replayed to the model as one compact line.
+const MessageKindResponsibilityNotice = "responsibility_notice"
+
 func (m Message) Blocks() []Protocol.Block {
 	var blocks []Protocol.Block
 	if m.BlocksJSON == "" {
@@ -130,7 +137,11 @@ func (db *DB) InsertMessage(m Message) error {
 	if m.CreatedAt == 0 {
 		m.CreatedAt = nowUnixMs()
 	}
-	_, err := db.conn.Exec(
+	return insertMessage(db.conn, m)
+}
+
+func insertMessage(q RowsDB, m Message) error {
+	_, err := q.Exec(
 		`INSERT INTO messages (id, agent_id, seq, role, kind, blocks_json, text, status, stop_reason, model_ref, created_at, completed_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.AgentID, m.Seq, m.Role, m.Kind, m.BlocksJSON, m.Text, m.Status, nullString(m.StopReason), nullString(m.ModelRef), m.CreatedAt, nullInt64(m.CompletedAt),
@@ -139,6 +150,21 @@ func (db *DB) InsertMessage(m Message) error {
 		return fmt.Errorf("storage: message insert failed: %w", err)
 	}
 	return nil
+}
+
+// Append a finished assistant reply as part of the caller's delivery commit,
+// using the same sequence counter that live chat reserves its turns from.
+func AppendAssistantText(tx *sql.Tx, agent, id, body string, now int64) error {
+	var seq int
+	err := tx.QueryRow(`INSERT INTO seq_counters(agent_id,next_seq) SELECT ?,coalesce(max(seq),0)+2 FROM messages WHERE agent_id=? ON CONFLICT(agent_id) DO UPDATE SET next_seq=max(seq_counters.next_seq+1,excluded.next_seq) RETURNING next_seq-1`, agent, agent).Scan(&seq)
+	if err != nil {
+		return err
+	}
+	blocks, err := json.Marshal([]Protocol.Block{{Type: Protocol.BlockText, Text: body}})
+	if err != nil {
+		return err
+	}
+	return insertMessage(tx, Message{ID: id, AgentID: agent, Seq: seq, Role: "assistant", Text: body, BlocksJSON: string(blocks), Status: "complete", CreatedAt: now, CompletedAt: now})
 }
 
 func (db *DB) FinalizeMessage(id string, blocks []Protocol.Block, text, status, stopReason, modelRef, errorMessage, errorCode string, completedAt int64) error {
@@ -300,7 +326,7 @@ func (db *DB) listStmt(agentID string, beforeSeq, limit int, visibleOnly bool) (
 		limit = 100
 	}
 	visible := `
-	  AND (m.kind = '' OR m.kind = 'voice' OR m.kind = 'file_write' OR m.kind = 'ask_user')
+	  AND m.kind IN ('','voice','file_write','ask_user','responsibility_notice')
 	  AND NOT (m.role = 'user' AND m.kind = '' AND TRIM(m.text) = '')
 	  AND NOT (m.role = 'assistant' AND m.kind = '' AND m.status <> 'streaming'
 	           AND TRIM(COALESCE(m.text, '')) = '' AND TRIM(COALESCE(m.error_message, '')) = '')`

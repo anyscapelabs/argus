@@ -16,6 +16,26 @@ export interface AgentSummary {
     "last_message_at": number;
 }
 
+export interface Approval {
+    "id": string;
+    "responsibility_id": string;
+    "run_id": string;
+    "action_kind": string;
+    "payload_json": string;
+    "payload_hash": string;
+    "summary": string;
+    "status": string;
+    "action_id": string;
+    "expires_at": number;
+    "resolved_at": number | null;
+}
+
+export interface Budget {
+    "max_runs_per_day"?: number;
+    "max_spend_per_day_usd"?: number;
+    "max_spend_per_run_usd"?: number;
+}
+
 /**
  * CustomMCPServer is one server the user added themselves rather than picking
  * from the bundled catalog: either a remote URL (streamable HTTP) or a local
@@ -38,12 +58,60 @@ export interface CustomMCPServer {
     "created_at": number;
 }
 
+export interface Progress {
+    "done": number;
+    "target": number;
+    "unit": string;
+}
+
 export interface ProviderConfig {
     "ProviderID": string;
     "SecretRef": string;
     "KeyLast4": string;
     "ValidatedAt": string;
     "BaseURLOverride": string;
+}
+
+export interface Responsibility {
+    "id": string;
+    "agent_id": string;
+    "title": string;
+    "goal": string;
+    "success_criteria": string[] | null;
+    "status": string;
+    "status_reason": string;
+    "progress": Progress;
+    "next_action": string;
+    "next_run_at": number | null;
+    "deadline_at": number | null;
+    "budget": Budget;
+    "tool_scope": string[] | null;
+    "runs_today": number;
+    "runs_day": string;
+    "consecutive_failures": number;
+    "spend_today_usd": number;
+    "origin_message_id": string;
+    "created_at": number;
+    "updated_at": number;
+    "completed_at": number | null;
+    "version": number;
+    "paused_from"?: string;
+}
+
+export interface Run {
+    "id": string;
+    "responsibility_id": string;
+    "trigger_id": string;
+    "started_at": number;
+    "ended_at": number | null;
+    "stop_reason": string;
+    "result_json": string;
+    "tool_calls": number;
+    "rounds": number;
+    "input_tokens": number;
+    "output_tokens": number;
+    "cost_usd": number;
+    "error": string;
 }
 
 /**
@@ -64,4 +132,16 @@ export interface ScheduledTask {
     "Paused": boolean;
     "CreatedAt": number;
     "UpdatedAt": number;
+}
+
+export interface Trigger {
+    "id": string;
+    "responsibility_id": string;
+    "type": string;
+    "at": number | null;
+    "schedule_json": string;
+    "event": string;
+    "filter_json": string;
+    "active": boolean;
+    "last_fired_at": number | null;
 }

@@ -45,6 +45,9 @@ type Artifact struct {
 	FilePath  string
 	CreatedAt int64
 	UpdatedAt int64
+	// ResponsibilityID links an artifact to the responsibility that produced
+	// it; results live in artifacts, not in the responsibility row.
+	ResponsibilityID string
 }
 
 // Artifact kinds.
@@ -107,9 +110,9 @@ func (db *DB) InsertArtifact(a Artifact) error {
 		a.Version = 1
 	}
 	_, err := db.conn.Exec(
-		`INSERT INTO artifacts (id, agent_id, title, format, kind, body, meta, words, bytes, version, file_path, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.AgentID, a.Title, a.Format, a.Kind, a.Body, a.Meta, a.Words, a.Bytes, a.Version, a.FilePath, a.CreatedAt, a.UpdatedAt,
+		`INSERT INTO artifacts (id, agent_id, title, format, kind, body, meta, words, bytes, version, file_path, created_at, updated_at, responsibility_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.AgentID, a.Title, a.Format, a.Kind, a.Body, a.Meta, a.Words, a.Bytes, a.Version, a.FilePath, a.CreatedAt, a.UpdatedAt, nullString(a.ResponsibilityID),
 	)
 	if err != nil {
 		return fmt.Errorf("storage: artifact insert failed: %w", err)
@@ -151,7 +154,7 @@ func (db *DB) ListArtifacts(agentID string, limit int) ([]Artifact, error) {
 	}
 	rows, err := db.conn.Query(
 		`SELECT id, agent_id, title, format, kind, '', meta, words, bytes, version, file_path, created_at, updated_at
-		 FROM artifacts WHERE agent_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`, agentID, limit)
+		 FROM artifacts WHERE agent_id = ? AND responsibility_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?`, agentID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("storage: artifact listing failed: %w", err)
 	}
@@ -303,4 +306,28 @@ func (db *DB) DeleteArtifact(id string) error {
 		return fmt.Errorf("storage: artifact delete failed: %w", err)
 	}
 	return nil
+}
+
+// ListArtifactsForResponsibility returns the artifacts a responsibility owns,
+// newest first, without bodies.
+func (db *DB) ListArtifactsForResponsibility(responsibilityID string, limit int) ([]Artifact, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := db.conn.Query(
+		`SELECT id, agent_id, title, format, kind, '', meta, words, bytes, version, file_path, created_at, updated_at
+		 FROM artifacts WHERE responsibility_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`, responsibilityID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("storage: artifact listing failed: %w", err)
+	}
+	defer rows.Close()
+	var out []Artifact
+	for rows.Next() {
+		var a Artifact
+		if err := scanArtifact(rows, &a); err != nil {
+			return nil, fmt.Errorf("storage: artifact scan failed: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

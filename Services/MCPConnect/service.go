@@ -496,6 +496,9 @@ func (s *Service) finish(id, state, msg string) {
 // run ten minutes after someone walked away is worse than the agent learning
 // "not connected" from the next integrations block.
 func (s *Service) steer(v Shared.MCPConnectRequestView, state string) {
+	if state == "connected" && s.Core != nil {
+		s.Core.EmitEvent(Shared.EventMCPConnected, map[string]string{"id": v.RequestID, "agent_id": v.AgentID, "connection_id": v.ConnectionID, "server_id": v.ServerID})
+	}
 	if s.OnSettled == nil || v.AgentID == "" {
 		return
 	}

@@ -73,9 +73,9 @@ func (l *backgroundLifecycle) show() {
 
 func (l *backgroundLifecycle) handleEvent(name string) {
 	switch name {
-	case Shared.EventChatRunStarted:
+	case Shared.EventChatRunStarted, Shared.EventResponsibilityRunStarted:
 		l.activeRuns.Add(1)
-	case Shared.EventChatRunFinished:
+	case Shared.EventChatRunFinished, Shared.EventResponsibilityRunFinished:
 		for {
 			current := l.activeRuns.Load()
 			if current == 0 || l.activeRuns.CompareAndSwap(current, current-1) {

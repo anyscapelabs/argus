@@ -9,18 +9,7 @@ import (
 	"github.com/anyscapelabs/argus/Storage"
 )
 
-type recordingNotifier struct {
-	id    string
-	title string
-	body  string
-}
-
-func (n *recordingNotifier) Authorize() error { return nil }
-func (n *recordingNotifier) Notify(id, title, body string) {
-	n.id, n.title, n.body = id, title, body
-}
-
-func TestScheduledCompletionNotifiesWithRunIDAndReply(t *testing.T) {
+func TestScheduledCompletionFinalizesRunWithoutDirectNotification(t *testing.T) {
 	db, err := Storage.Open(filepath.Join(t.TempDir(), "scheduler.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -46,21 +35,21 @@ func TestScheduledCompletionNotifiesWithRunIDAndReply(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	notifier := &recordingNotifier{}
 	s := &Service{
-		Core:     &Shared.Core{DB: db},
-		Notifier: notifier,
+		Core: &Shared.Core{DB: db},
 		pending: map[string]pendingRun{
-			"chat-run-1": {taskID: "task-1", runID: "scheduled-run-1", title: "Morning report"},
+			"chat-run-1": {taskID: "task-1", runID: "scheduled-run-1", title: "Morning report", agentID: "default"},
 		},
 	}
 	s.runFinished(servicechat.RunOutcome{
 		RunID: "chat-run-1", AgentID: "default", AssistantMessageID: "message-1", Status: "success",
 	})
-	if notifier.id != "scheduled-run-1" {
-		t.Fatalf("notification id = %q", notifier.id)
+	var status, messageID string
+	err = db.SQL().QueryRow(`SELECT status, message_id FROM scheduled_runs WHERE id = ?`, "scheduled-run-1").Scan(&status, &messageID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if notifier.title != "Morning report" || notifier.body != "Your morning report is ready." {
-		t.Fatalf("unexpected notification: %+v", notifier)
+	if status != Storage.RunSuccess || messageID != "message-1" {
+		t.Fatalf("unexpected scheduled run: status=%q messageID=%q", status, messageID)
 	}
 }

@@ -54,3 +54,33 @@ func AgentRun(ctx context.Context) AgentRunContext {
 	run, _ := ctx.Value(agentRunKey{}).(AgentRunContext)
 	return run
 }
+
+// accessTierCapKey caps MCP access tier for a run. "draft" clamps full→draft;
+// "read" clamps everything to read-only. Silent responsibility runs set a cap.
+type accessTierCapKey struct{}
+
+type deferralSinkKey struct{}
+
+func WithDeferralSink(ctx context.Context, fn func(string)) context.Context {
+	return context.WithValue(ctx, deferralSinkKey{}, fn)
+}
+func DeferToRun(ctx context.Context, tool string) bool {
+	fn, _ := ctx.Value(deferralSinkKey{}).(func(string))
+	if fn == nil {
+		return false
+	}
+	fn(tool)
+	return true
+}
+
+func WithAccessTierCap(ctx context.Context, cap string) context.Context {
+	return context.WithValue(ctx, accessTierCapKey{}, cap)
+}
+
+func AccessTierCap(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	v, _ := ctx.Value(accessTierCapKey{}).(string)
+	return v
+}

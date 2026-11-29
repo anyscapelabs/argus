@@ -94,6 +94,15 @@ func (s *Service) Save(agentID, artifactID, title, body string, appendBody bool)
 // save is the whole write path against a database, with no app core in sight —
 // which is what lets the rules be tested on a real SQLite file.
 func save(db *Storage.DB, agentID, artifactID, title, body string, appendBody bool) Shared.ArtifactWriteResult {
+	return saveOwned(db, agentID, artifactID, title, body, appendBody, "")
+}
+
+// SaveEvidence uses the document validator and sets ownership on the first
+// INSERT. The chat transcript must never see an intermediate unowned artifact.
+func SaveEvidence(db *Storage.DB, agentID, responsibilityID, title, body string) Shared.ArtifactWriteResult {
+	return saveOwned(db, agentID, "", title, body, false, responsibilityID)
+}
+func saveOwned(db *Storage.DB, agentID, artifactID, title, body string, appendBody bool, owner string) Shared.ArtifactWriteResult {
 	agent := resolveAgent(agentID)
 	id := strings.TrimSpace(artifactID)
 
@@ -168,7 +177,7 @@ func save(db *Storage.DB, agentID, artifactID, title, body string, appendBody bo
 		newID, _ := uuid.NewV7()
 		now := time.Now().UnixMilli()
 		stored = Storage.Artifact{
-			ID: newID.String(), AgentID: agent, Title: name,
+			ID: newID.String(), AgentID: agent, Title: name, ResponsibilityID: owner,
 			Format: Storage.ArtifactFormat, Body: res.Body, Meta: meta,
 			Words: Storage.CountWords(res.Body), Bytes: len(res.Body), Version: 1,
 			CreatedAt: now, UpdatedAt: now,

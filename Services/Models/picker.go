@@ -21,7 +21,8 @@ func Monogram(name string) string {
 }
 
 type Service struct {
-	Core *Shared.Core
+	BeforeAgentDelete func(string) error
+	Core              *Shared.Core
 }
 
 func (s *Service) Picker(providerID string, options Shared.PickerOptions) Shared.PickerResult {

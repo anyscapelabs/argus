@@ -3,7 +3,13 @@
 
 export type {
     AgentSummary,
+    Approval,
+    Budget,
     CustomMCPServer,
+    Progress,
     ProviderConfig,
-    ScheduledTask
+    Responsibility,
+    Run,
+    ScheduledTask,
+    Trigger
 } from "./models.js";

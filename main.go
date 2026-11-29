@@ -16,20 +16,23 @@ import (
 
 	serviceaccount "github.com/anyscapelabs/argus/Services/Account"
 	serviceartifacts "github.com/anyscapelabs/argus/Services/Artifacts"
+	"github.com/anyscapelabs/argus/Services/Briefing"
 	servicebrowser "github.com/anyscapelabs/argus/Services/Browser"
 	servicecatalog "github.com/anyscapelabs/argus/Services/Catalog"
 	servicechat "github.com/anyscapelabs/argus/Services/Chat"
 	servicemcp "github.com/anyscapelabs/argus/Services/MCP"
 	servicemcpconnect "github.com/anyscapelabs/argus/Services/MCPConnect"
 	servicemodels "github.com/anyscapelabs/argus/Services/Models"
+	messagealerts "github.com/anyscapelabs/argus/Services/Notifications"
 	servicepermission "github.com/anyscapelabs/argus/Services/Permission"
 	servicepreferences "github.com/anyscapelabs/argus/Services/Preferences"
 	serviceprovider "github.com/anyscapelabs/argus/Services/Provider"
+	"github.com/anyscapelabs/argus/Services/Responsibility"
 	servicescheduler "github.com/anyscapelabs/argus/Services/Scheduler"
 	"github.com/anyscapelabs/argus/Services/Shared"
 	serviceskills "github.com/anyscapelabs/argus/Services/Skills"
 	servicestartup "github.com/anyscapelabs/argus/Services/Startup"
-	serviceupdater 	"github.com/anyscapelabs/argus/Services/Updater"
+	serviceupdater "github.com/anyscapelabs/argus/Services/Updater"
 	serviceuploads "github.com/anyscapelabs/argus/Services/Uploads"
 
 	"github.com/anyscapelabs/argus/Env"
@@ -45,9 +48,7 @@ func init() {
 	application.RegisterEvent[string]("time")
 }
 
-// systemNotifier adapts Wails' notification service to the narrow sink the
-// scheduler uses; keeping it behind an interface means the engine never
-// depends on the notification library.
+// Native alerts use the same persisted message the chat displays.
 type systemNotifier struct {
 	service *notifications.NotificationService
 }
@@ -70,14 +71,8 @@ func (n systemNotifier) Authorize() error {
 	return nil
 }
 
-func (n systemNotifier) Notify(id, title, body string) {
-	if err := n.service.SendNotification(notifications.NotificationOptions{
-		ID:    id,
-		Title: title,
-		Body:  body,
-	}); err != nil {
-		log.Printf("notifications: could not deliver %q: %v", title, err)
-	}
+func (n systemNotifier) Send(a messagealerts.Alert) error {
+	return n.service.SendNotification(notifications.NotificationOptions{ID: a.ID, Title: a.Title, Body: a.Body, Sound: &notifications.NotificationSound{Silent: a.Silent}})
 }
 
 func main() {
@@ -124,7 +119,25 @@ func main() {
 		}
 	}
 	notifier := notifications.New()
-	scheduler := &servicescheduler.Service{Core: core, Chat: chat, Notifier: systemNotifier{service: notifier}}
+	var window *application.WebviewWindow
+	alerts := messagealerts.New(core, systemNotifier{service: notifier}, func() bool { return window != nil && window.IsVisible() && !window.IsMinimised() && window.IsFocused() })
+	scheduler := &servicescheduler.Service{Core: core, Chat: chat}
+	goals := Responsibility.New(core, chat)
+	briefings := Briefing.New(core, chat, mcp)
+	account.BeforeTenantChange = func() func() {
+		releaseBriefings := Briefing.FenceTenant(briefings)
+		releaseGoals := Responsibility.FenceTenant(goals)
+		releaseNotifications := messagealerts.FenceTenant(alerts)
+		return func() { releaseNotifications(); releaseGoals(); releaseBriefings() }
+	}
+	models.BeforeAgentDelete = func(agent string) error { return Responsibility.RemoveAgent(goals, agent) }
+	chat.GoalsEnabled = func() bool {
+		v, _, err := core.DB.GetAppSetting(Shared.ResponsibilityFlag)
+		return err == nil && v == "true"
+	}
+	chat.GoalTool = func(ctx context.Context, agent, origin, text, name, args string) (string, error) {
+		return Responsibility.InteractiveTool(goals, ctx, agent, origin, text, name, args)
+	}
 	// Updater is constructed before the application so it can be bound as a
 	// service; its Updater field is app.Updater, assigned once the app exists.
 	updates := &serviceupdater.Service{Core: core}
@@ -146,7 +159,10 @@ func main() {
 			application.NewService(uploads),
 			application.NewService(chat),
 			application.NewService(notifier),
+			application.NewService(alerts),
 			application.NewService(scheduler),
+			application.NewService(goals),
+			application.NewService(briefings),
 			application.NewService(updates),
 		},
 		Assets: application.AssetOptions{
@@ -174,7 +190,7 @@ func main() {
 		log.Printf("startup: could not register launch at login: %v", err)
 	}
 
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Argus",
 		// Frameless drops the native title bar and window decorations on every
 		// platform. On Linux this is `gtk_window_set_decorated(FALSE)`; the
@@ -200,6 +216,12 @@ func main() {
 		URL:              "/",
 	})
 	lifecycle := newBackgroundLifecycle(app, window, appIcon)
+	notifier.OnNotificationResponse(func(result notifications.NotificationResult) {
+		if result.Error == nil && result.Response.ID != "" && result.Response.ActionIdentifier == notifications.DefaultActionIdentifier {
+			lifecycle.show()
+			messagealerts.Open(alerts, result.Response.ID)
+		}
+	})
 	core.Notifier(func(name string, data any) {
 		application.Get().Event.Emit(name, data)
 		lifecycle.handleEvent(name)

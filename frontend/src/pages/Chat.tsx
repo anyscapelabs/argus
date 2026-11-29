@@ -38,6 +38,9 @@ import { useAskUserFlow } from '../domains/askUser/hooks'
 import { beginFirstRun } from '../domains/chat/api'
 import AskUserCard from '../components/chat/AskUserCard'
 import FileWriteCard from '../components/chat/FileWriteCard'
+import { useGoalFlag, useGoals } from '../domains/responsibility/hooks'
+import { ResponsibilityNotice } from '../domains/responsibility/ResponsibilityCards'
+import type { Link } from '../domains/briefing/api'
 
 type BadgeIcon = ComponentType<{ size?: number; className?: string }>
 
@@ -53,17 +56,31 @@ function NoticeBadge({ icon: Icon }: { icon: BadgeIcon }) {
 }
 
 export default function Chat({
+  source, openProfile,
   onOpenArtifact,
+  reconnect = () => {},
   agentID = 'default',
   indicator,
   invalidate,
+  requestedMessage,
+  onMessageShown,
 }: {
+  source?: Link
+  openProfile?: () => void
   onOpenArtifact?: (artifactID: string) => void
+  reconnect?: () => void
   agentID?: string
   indicator: RunIndicator
   invalidate: (key: string[]) => Promise<void> | void
+  requestedMessage?: { messageID: string; nonce: number }
+  onMessageShown?: () => void
 }) {
-  const [rightOpen, setRightOpen] = useState(false)
+  const [rightOpen, setRightOpen] = useState(!!source)
+  const [showGoals, setShowGoals] = useState(source?.kind === 'responsibility')
+  const {data: goalsEnabled} = useGoalFlag()
+  const {data: responsibilities} = useGoals(agentID, goalsEnabled === true)
+  const created = useMemo(() => new Set(responsibilities?.map(r => r.origin_message_id)), [responsibilities])
+  const openGoals = () => {setRightOpen(true); setShowGoals(true)}
   const {
     permission,
     decide,
@@ -212,6 +229,13 @@ export default function Chat({
   )
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!requestedMessage) return
+    const el = scrollRef.current?.querySelector(`[data-message-id="${CSS.escape(requestedMessage.messageID)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    onMessageShown?.()
+  }, [messages, requestedMessage, onMessageShown])
   const pinnedRef = useRef(true)
   const [pinned, setPinned] = useState(true)
   // Where the viewport sat when an older page was requested. Prepending
@@ -381,6 +405,10 @@ export default function Chat({
                       onClick={() => onOpenArtifact?.(item.artifact.id)}
                     />
                   </div>
+                ) : item.msg.kind === 'responsibility_notice' ? (
+                  <div key={item.id} data-message-id={item.id}>
+                    {goalsEnabled ? <ResponsibilityNotice agent={agentID} text={item.msg.text} raw={item.msg.blocks?.[0]?.text} open={openGoals} reconnect={reconnect} /> : <p>{item.msg.text}</p>}
+                  </div>
                 ) : item.msg.role === 'user' ? (
                   <div key={item.id}>
                     <UserBubble content={item.msg.text} blocks={item.msg.blocks} />
@@ -404,7 +432,7 @@ export default function Chat({
                     text={item.msg.error_message}
                   />
                 ) : (
-                  <div key={item.id}>
+                  <div key={item.id} data-message-id={item.id}>
                     <AgentBubble
                       content={item.msg.text}
                       status={item.msg.status}
@@ -413,6 +441,7 @@ export default function Chat({
                       reactionPending={reaction.isPending && reaction.variables?.messageID === item.msg.id}
                       onReact={(emoji) => reaction.mutate({ messageID: item.msg.id, reaction: emoji ?? '' })}
                     />
+                    {goalsEnabled && created.has(item.msg.id) && <button className="mt-1 text-xs text-secondary underline" onClick={openGoals}>Responsibility created</button>}
                   </div>
                 ),
               )}
@@ -500,7 +529,7 @@ export default function Chat({
       <AnimatePresence>
         {rightOpen && (
           <Suspense fallback={null}>
-            <RightPanel key="right-panel" agentID={agentID} onClose={() => setRightOpen(false)} onOpenArtifact={onOpenArtifact} />
+            <RightPanel key="right-panel" source={source} openProfile={openProfile} goalsEnabled={goalsEnabled} showGoals={showGoals} agentID={agentID} onClose={() => {setRightOpen(false);setShowGoals(false)}} onOpenArtifact={onOpenArtifact} />
           </Suspense>
         )}
       </AnimatePresence>
