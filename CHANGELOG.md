@@ -1,3 +1,75 @@
+# V0.1.2 - 2026-12-01
+
+V0.1.2 is a major feature release that introduces browser-based device sign-in, agent acknowledgment reactions, iMessage-style reaction clouds, and immediate Composio tool exposure after connection.
+
+### Browser Device Sign-In (Device Authorization Flow)
+
+The desktop app no longer requires pasting a service-account key. On first launch you see a single **Sign in** button. Clicking it opens the Anyscape Gateway console in your browser. After you sign in (or create an account and verify your email), you approve the device code shown in Argus. The console redirects back to the desktop app, which receives a Better Auth session. The entire flow is resilient to the macOS second-instance URL bug — if the deep link is lost, the desktop polls the gateway and recovers automatically. The old service-account key paste flow still works for existing installations until you sign in.
+
+### Agent Acknowledgment Reactions
+
+Agents can now acknowledge user messages that don't need a full reply (thanks, confirmations, quick jokes) by calling the new `react_to_message` tool with a single emoji. The reaction appears on the user's message, the turn ends without a text reply, and the chat history stays clean. The tool is only offered in interactive user runs (not scheduled, delegated, or unattended runs) and only when the user's message truly needs no reply.
+
+### iMessage-Style Reaction Clouds
+
+Reactions now render as iMessage-style floating clouds beside the message bubble instead of as small badges on the bubble. The cloud reserves its own space in the layout so it never overlays message text. The cloud uses a softer grey background, a subtle white outline, a deeper drop shadow, and a subtle tail pointing at the bubble. Works for both user reactions to agent messages and agent reactions to user messages.
+
+### Immediate Composio Tool Exposure After Connection
+
+Previously, connecting a new Composio toolkit required a cache expiry (up to 24 hours) before new tools appeared in `search_tools`. Now, after you approve the device link in the console, the gateway immediately invalidates its tool cache and warm-loads the fresh tool list. The desktop also emits an `account:authenticated` event that triggers the MCP service to re-attach the Composio session. Tools are available in `search_tools` and the system prompt within seconds.
+
+### Composio Slug Fix
+
+Fixed the toolkit slug sent to Composio's link endpoint. The desktop now sends the catalog slug (`googlecalendar`) instead of the human label (`Google Calendar`), which previously caused a 404/502 from the Composio gateway. Verified working for `gmail`, `googlecalendar`, `googlesheets`, `googledrive`, `googledocs`, `googletasks`, `googleslides`, `slack`.
+
+### Better Auth Session Integration
+
+The desktop now stores Better Auth sessions in the OS keyring instead of service-account API keys. Sessions are preferred over API keys for all gateway calls (Bearer token). API keys (`asp_live_*`) are kept as a fallback for existing installations. Session cookies are not required; Bearer tokens work for all gateway endpoints including `/v1/account/entitlements`, `/v1/models`, `/v1/chat/completions`, and `/v1/search`.
+
+### Cloud Reaction UI
+
+Reactions now render as iMessage-style floating clouds beside message bubbles instead of small badges on the bubbles. The cloud uses a softer grey background, subtle white outline, deeper drop shadow, and a subtle tail pointing at the message bubble. The cloud reserves its own space in the flex layout so it never overlaps message text. Works for both user and agent reactions.
+
+### System Prompt Composio Connected State
+
+The system prompt now correctly shows Composio integrations as "connected" even though they share a single manager connection. The PromptBlock queries the SQLite connection table for active Composio sessions and displays them as connected in the system prompt.
+
+### Sign-In Page Redesign
+
+Removed the "Create one" link and the Onboarding paste-key page. The Sign In page now shows only a **Sign in** button that triggers the device authorization flow. The "Create account" link is available on the console login page if the user doesn't have an account.
+
+### New Files
+
+- `Services/Account/device.go` – Device authorization flow implementation
+- `Services/Account/device_test.go` – Tests for device flow
+- `Services/Chat/tool_reaction.go` – `react_to_message` tool runner
+- `Services/Chat/tooldefs_reaction.go` – `react_to_message` tool definition
+- `Services/Chat/tool_reaction.go` – Tool runner
+- `Services/MCPConnect/service_test.go` – Unit test for composioToolkit
+- `frontend/src/domains/account/useDeviceSignIn.ts` – Device flow hook
+- `frontend/src/components/chat/ReactionPicker.tsx` – ReactionCloud component
+- `apps/dashboard/src/app/auth/desktop/page.tsx` – Device approval page
+- `apps/dashboard/src/domains/auth/device.ts` – Device API helpers
+- `Services/Chat/tooldefs_reaction.go` – Tool definition
+- `Services/Chat/reactions.go` – `setUserMessageReaction` internal API
+- `Services/MCPConnect/service_test.go` – composioToolkit test
+
+### Fixed
+
+- `google_calendar` slug now correctly maps to Composio's `googlecalendar`
+- Composio 502 errors from invalid slug mapping (human label vs slug)
+- Cloud reaction visibility (larger, brighter, stronger shadow, better offset)
+- Reaction clouds no longer float over message text (they now reserve layout space)
+- PromptBlock now correctly shows Composio integrations as connected
+- Composio cache invalidated and warmed on new connection
+- Session token preferred over API key for gateway calls
+
+### Updated
+
+- `CHANGELOG.md` – Added this entry
+
+---
+
 # V0.1.1 - 2026-11-25
 
 V0.1.1 is a polish and reliability release on top of the initial launch. It makes stopping a reply read as a deliberate stop, keeps thinking state alive while you move around the app or leave it in the tray, adds unread counters and recency ordering to the agent list, and fixes the Windows installer packaging so releases ship the real signed installer.
