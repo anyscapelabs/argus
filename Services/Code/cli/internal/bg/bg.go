@@ -75,7 +75,7 @@ func spawnRun(id, dir, model, mode string) error {
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	setProcGroup(cmd)
 	logPath := logFile(id)
 	logDir := filepath.Dir(logPath)
 	_ = os.MkdirAll(logDir, 0o755)
@@ -272,7 +272,7 @@ func Stop(id string) error {
 	run, _ := session.GetBGRun(id)
 	_ = session.SetBGRun(id, run.PID, "stopping", "")
 	if run.PID > 0 && processAlive(run.PID) {
-		_ = syscall.Kill(-run.PID, syscall.SIGTERM)
+		_ = signalGroup(run.PID, syscall.SIGTERM)
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			if !processAlive(run.PID) {
@@ -281,7 +281,7 @@ func Stop(id string) error {
 			time.Sleep(100 * time.Millisecond)
 		}
 		if processAlive(run.PID) {
-			_ = syscall.Kill(-run.PID, syscall.SIGKILL)
+			_ = signalGroup(run.PID, syscall.SIGKILL)
 		}
 	}
 	_ = session.SetBGRun(id, run.PID, "stopped", "")
