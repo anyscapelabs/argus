@@ -118,6 +118,11 @@ jobs:
         shell: bash
         run: bash ./build/stamp-version.sh "${{ github.ref_name }}"
 
+      - name: Build Argus Code sidecar
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: task code:build TARGET_GOOS=darwin TARGET_ARCH=${ARCH}
+
       - name: Build .app bundle
         env:
           ARCH: ${{ matrix.arch }}
@@ -331,6 +336,11 @@ jobs:
         shell: bash
         run: bash ./build/stamp-version.sh "${{ github.ref_name }}"
 
+      - name: Build Argus Code sidecar
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: task code:build TARGET_GOOS=linux TARGET_ARCH=${ARCH}
+
       - name: Build binary
         env:
           ARCH: ${{ matrix.arch }}
@@ -492,6 +502,12 @@ jobs:
         shell: bash
         run: bash ./build/stamp-version.sh "${{ github.ref_name }}"
 
+      - name: Build Argus Code sidecar
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: task code:build TARGET_GOOS=windows TARGET_ARCH=${ARCH}
+
       - name: Build binary
         shell: bash
         env:
@@ -537,8 +553,10 @@ jobs:
           command -v makensis >/dev/null || { echo "::error::makensis is not on PATH"; exit 1; }
           flag=$([ "$ARCH" = "amd64" ] && echo AMD64 || echo ARM64)
           binary="$(cygpath -w "$GITHUB_WORKSPACE/bin/${APP_NAME}.exe")"
+          code_binary="$(cygpath -w "$GITHUB_WORKSPACE/bin/argus-code.exe")"
+          [ -f "$GITHUB_WORKSPACE/bin/argus-code.exe" ] || { echo "::error::bin/argus-code.exe is missing"; exit 1; }
           wails3 generate webview2bootstrapper -dir .
-          makensis "-DARG_WAILS_${flag}_BINARY=${binary}" project.nsi
+          makensis "-DARG_WAILS_${flag}_BINARY=${binary}" "-DARGUS_CODE_BINARY=${code_binary}" project.nsi
           installer="$GITHUB_WORKSPACE/bin/${APP_NAME}-${ARCH}-installer.exe"
           [ -f "$installer" ] || { echo "::error::NSIS did not produce $installer"; exit 1; }
           ls -la "$installer"
