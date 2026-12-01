@@ -1,0 +1,121 @@
+export const meta = {
+  date: "Dec 1, 2026",
+  version: "V0.1.2",
+};
+
+# V0.1.2 - Device Sign-In, Reactions, and Agent Upgrades
+
+V0.1.2 is a major feature release that introduces browser-based device sign-in, agent acknowledgment reactions, iMessage-style reaction clouds, immediate Composio tool exposure after connection, and a set of major agent capability upgrades.
+
+### Browser Device Sign-In (Device Authorization Flow)
+
+The desktop app no longer requires pasting a service-account key. On first launch you see a single **Sign in** button. Clicking it opens the Anyscape Gateway console in your browser. After you sign in (or create an account and verify your email), you approve the device code shown in Argus. The console redirects back to the desktop app, which receives a Better Auth session. The entire flow is resilient to the macOS second-instance URL bug — if the deep link is lost, the desktop polls the gateway and recovers automatically. The old service-account key paste flow still works for existing installations until you sign in.
+
+### Agent Acknowledgment Reactions
+
+Agents can now acknowledge user messages that don't need a full reply (thanks, confirmations, quick jokes) by calling the new `react_to_message` tool with a single emoji. The reaction appears on the user's message, the turn ends without a text reply, and the chat history stays clean. The tool is only offered in interactive user runs (not scheduled, delegated, or unattended runs) and only when the user's message truly needs no reply.
+
+### iMessage-Style Reaction Clouds
+
+Reactions now render as iMessage-style floating clouds beside the message bubble instead of as small badges on the bubble. The cloud reserves its own space in the layout so it never overlays message text. The cloud uses a softer grey background, a subtle white outline, a deeper drop shadow, and a subtle tail pointing at the bubble. Works for both user reactions to agent messages and agent reactions to user messages.
+
+### Immediate Composio Tool Exposure After Connection
+
+Previously, connecting a new Composio toolkit required a cache expiry (up to 24 hours) before new tools appeared in `search_tools`. Now, after you approve the device link in the console, the gateway immediately invalidates its tool cache and warm-loads the fresh tool list. The desktop also emits an `account:authenticated` event that triggers the MCP service to re-attach the Composio session. Tools are available in `search_tools` and the system prompt within seconds.
+
+### Composio Slug Fix
+
+Fixed the toolkit slug sent to Composio's link endpoint. The desktop now sends the catalog slug (`googlecalendar`) instead of the human label (`Google Calendar`), which previously caused a 404/502 from the Composio gateway. Verified working for `gmail`, `googlecalendar`, `googlesheets`, `googledrive`, `googledocs`, `googletasks`, `googleslides`, `slack`.
+
+### Better Auth Session Integration
+
+The desktop now stores Better Auth sessions in the OS keyring instead of service-account API keys. Sessions are preferred over API keys for all gateway calls (Bearer token). API keys (`asp_live_*`) are kept as a fallback for existing installations. Session cookies are not required; Bearer tokens work for all gateway endpoints including `/v1/account/entitlements`, `/v1/models`, `/v1/chat/completions`, and `/v1/search`.
+
+### System Prompt Composio Connected State
+
+The system prompt now correctly shows Composio integrations as "connected" even though they share a single manager connection. The PromptBlock queries the SQLite connection table for active Composio sessions and displays them as connected in the system prompt.
+
+### Sign-In Page Redesign
+
+Removed the "Create one" link and the Onboarding paste-key page. The Sign In page now shows only a **Sign in** button that triggers the device authorization flow. The "Create account" link is available on the console login page if the user doesn't have an account.
+
+### Responsibility Engine
+
+The Responsibility system lets you define multi-step goals with time-based triggers, event-based triggers, and chains of actions. Responsibilities run as background agents that can schedule themselves, wait for events (email arrival, calendar events, file changes, webhooks), and execute multi-step workflows using the agent's tools. Features include:
+
+- **Goal-like persistence** – Responsibilities survive app restarts and can span days/weeks.
+- **Event triggers** – Gmail watcher, calendar events, file system changes, webhooks, and scheduled times.
+- **Chain reactions** – One responsibility can create another, forming multi-step workflows.
+- **Approval gates** – Critical actions require explicit confirmation via the approval card before execution.
+- **State machine** – Each responsibility runs through a deterministic state machine (pending → running → waiting → completed/failed) with full audit trail.
+- **Replay & recovery** – Interrupted responsibilities resume from their last checkpoint; failed steps can be retried or rolled back.
+- **Debounce & deduplication** – Duplicate events within a configurable window are merged.
+- **Worker pool** – Background worker pool processes responsibilities concurrently with configurable concurrency limits.
+
+### Daily Briefing
+
+The Daily Briefing delivers a personalized morning summary that combines:
+
+- **Calendar** – Upcoming meetings with prep notes and travel time.
+- **Email** – Unread Gmail messages prioritized by sender importance.
+- **Tasks** – Due/overdue tasks from connected task managers (Todoist, Linear, etc.).
+- **Responsibilities** – Active responsibilities and their next steps.
+- **Weather & commute** – Local conditions and travel time to first meeting.
+- **News & feeds** – Optional RSS/Atom feeds and Hacker News highlights.
+
+Briefings are generated by a dedicated agent run each morning, rendered as an artifact (Markdown → PDF/slide deck), and delivered via notification or email. Templates are configurable per user.
+
+### Code Execution Tool
+
+A new `code` tool lets agents execute code in a sandboxed environment (Python, JavaScript, TypeScript, Go, Rust). The tool supports:
+
+- **Language detection** – Auto-detects language from file extension or shebang.
+- **Dependency management** – Auto-installs packages from `requirements.txt`, `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`.
+- **Artifact output** – Files written to the working directory are automatically uploaded as artifacts.
+- **Time/memory limits** – Configurable CPU/time/memory limits per execution.
+- **Streaming output** – Stdout/stderr streamed back to the chat in real time.
+
+### Code Search Tool
+
+New `search_code` tool lets agents search the user's codebase using ripgrep with regex, file-type filters, and context lines. Results include file paths, line numbers, and context snippets.
+
+### Artifact Improvements
+
+- **Slide deck export** – Artifacts can be exported as PowerPoint (.pptx) with theme support.
+- **Document versioning** – Each save creates a new version; diff view available in the artifact viewer.
+- **Front-matter support** – Markdown front-matter (title, author, date, tags) parsed and displayed in the artifact viewer.
+
+### Scheduler & Wake System
+
+- **Cron-like schedules** – Natural language schedule parsing ("every Monday at 9am", "first Friday of the month").
+- **Catch-up logic** – Missed runs due to sleep/offline are caught up on wake with configurable grace period.
+- **Timezone awareness** – Schedules respect the user's IANA timezone; DST transitions handled correctly.
+
+### Live Voice Improvements
+
+- **Reduced latency** – Optimized WebSocket framing and Opus encoding.
+- **Interruption handling** – User can interrupt at any time; model stops generating and listens.
+- **Voice activity detection** – Better VAD reduces false triggers.
+- **Transcript persistence** – Full voice transcripts saved as chat artifacts.
+
+### Notifications
+
+- **Native notifications** – System tray / notification center integration on all platforms.
+- **Action buttons** – Notifications can include "Reply", "Dismiss", "Open" actions that deep-link into the app.
+- **Do-not-disturb** – Respects OS DND mode; queues notifications for later.
+
+### Search & Web Improvements
+
+- **Brave Search integration** – Fallback to Brave when primary search fails.
+- **Result caching** – 5-minute cache for identical queries reduces API calls.
+- **Source citations** – Web search results include source URLs and snippets in tool output.
+
+### Fixed
+
+- `google_calendar` slug now correctly maps to Composio's `googlecalendar`
+- Composio 502 errors from invalid slug mapping (human label vs slug)
+- Cloud reaction visibility (larger, brighter, stronger shadow, better offset)
+- Reaction clouds no longer float over message text (they now reserve layout space)
+- PromptBlock now correctly shows Composio integrations as connected
+- Composio cache invalidated and warmed on new connection
+- Session token preferred over API key for gateway calls
