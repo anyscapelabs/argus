@@ -21,16 +21,16 @@ export default function MCPConnectCard({ request, state, error, onConnect, onDen
   const connected = state === 'connected'
   return (
     <div className={`group flex w-full min-h-10 items-center gap-3 rounded-xl bg-transparent p-2 transition-colors ${variant === 'chat' ? 'border border-secondary' : 'border border-transparent hover:bg-secondary'} ${className ?? 'max-w-sm'}`.trim()}>
-      <div className="h-10 w-10 rounded-lg border border-secondary overflow-hidden">
+      <div className="h-10 w-10 overflow-hidden rounded-lg">
         <img
           src={request.icon || `/${request.server_id}.png`}
           alt={request.server_name}
           className="h-full w-full object-cover"
         />
       </div>
-      <div className="flex flex-1 flex-col">
-        <span className="text-sm font-medium text-primary">{request.server_name}</span>
-        <span className="text-xs font-medium text-secondary">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm font-medium text-primary">{request.server_name}</span>
+        <span className="line-clamp-1 text-xs font-medium text-secondary">
           {waiting
             ? 'Finish signing in in your browser...'
             : failed

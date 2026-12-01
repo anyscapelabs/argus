@@ -1,7 +1,10 @@
 package Account
 
 import (
+	"database/sql"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
@@ -18,16 +21,8 @@ const tenantSettingKey = "account/tenant_user_id"
 // This is the non-destructive equivalent of deleting the agent on account
 // change: the previous tenant's chats, memories, artifacts and permission
 // grants must not leak into the next account's session on a shared machine.
-func (s *Service) isolateAccount(userID string) error {
-	if s.Core == nil || s.Core.DB == nil || strings.TrimSpace(userID) == "" {
-		return nil
-	}
+func (s *Service) isolateAccount(prev, userID string) error {
 	db := s.Core.DB
-	prev, _, err := db.GetAppSetting(tenantSettingKey)
-	if err != nil {
-		// Storage hiccup — keep the data rather than purge on partial info.
-		return err
-	}
 	if prev == userID {
 		return nil
 	}
@@ -37,11 +32,16 @@ func (s *Service) isolateAccount(userID string) error {
 		}
 		_ = db.RemoveProviderConfig(Shared.RouterProviderID)
 	}
-	return db.SetAppSetting(tenantSettingKey, userID)
+	return db.WithTx(func(tx *sql.Tx) error {
+		if e := Storage.WriteAppSetting(tx, "briefing.setup_at", strconv.FormatInt(time.Now().UnixMilli(), 10)); e != nil {
+			return e
+		}
+		return Storage.WriteAppSetting(tx, tenantSettingKey, userID)
+	})
 }
 
 // saveProviderOverride records where model traffic should go: the backend
-// this key just paired with. Without it, the frontend (VITE_ARGUS_API_URL)
+// this credential just signed in with. Without it, the frontend (VITE_ARGUS_API_URL)
 // and the embedded overlay (hardcoded base_url) can point at two different
 // deployments.
 func (s *Service) saveProviderOverride(serverURL string) error {

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ARGUS_API_URL, entitlements, getKeyStatus, saveKey, signOut } from './api'
+import { ARGUS_API_URL, entitlements, getKeyStatus, signOut } from './api'
 
 // Auth failures (bad key, revoked key, unverified email) are fatal; retrying
 // them just burns the 24h rate-limit budget. Everything else (boot with the
@@ -27,9 +27,10 @@ export type PairingState =
   | { status: 'invalid'; message: string }
   | { status: 'valid' }
 
-export function useAccount() {
+export function useAccount(enabled = true) {
   return useQuery({
     queryKey: ['account', 'entitlements', ARGUS_API_URL],
+    enabled,
     queryFn: async () => {
       const res = await entitlements()
       if (res.error) throw new Error(res.error.message)
@@ -53,49 +54,17 @@ export function usePairing(initialReady: boolean) {
     },
   })
 
-  const check = useQuery({
-    queryKey: ['account', 'entitlements', ARGUS_API_URL],
-    enabled: status.data === true,
-    retry: retryUnlessAuthFailure,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const res = await entitlements()
-      if (res.error) throw new Error(res.error.message)
-      return res.account
-    },
-  })
-
-  const save = useMutation({
-    mutationFn: async (key: string) => {
-      const res = await saveKey(key)
-      if (res.error) throw new Error(res.error.message)
-      // Prove the key *inside* the mutation so a bad key rejects the
-      // mutation: the proof runs even while the query below is still
-      // gated on the refreshed key status.
-      const proof = await entitlements()
-      if (proof.error || !proof.account) {
-        throw new Error(
-          proof.error?.message ?? 'The agent key could not be verified.',
-        )
-      }
-      // Order matters: the keyring write just invalidated the cached key
-      // status (`staleTime` was Infinity), and the entitlements query only
-      // awakens once the status reads `hasKey: true`. Refresh status first,
-      // then prove the key — otherwise the shell sees a fresh key with a
-      // stale `absent` designation and bounces the operator back here.
-      await status.refetch()
-      await check.refetch()
-    },
-  })
+  const check = useAccount(status.data === true)
 
   const leave = useMutation({
     mutationFn: async () => {
       const res = await signOut()
       if (res.error) throw new Error(res.error.message)
     },
-    onSettled: async () => {
-      qc.setQueryData(['account', 'entitlements', ARGUS_API_URL], undefined)
-      await status.refetch()
+    onSuccess: async () => {
+      await qc.cancelQueries()
+      qc.setQueryData(['account', 'key-status'], false)
+      qc.removeQueries({ predicate: q => q.queryKey[1] !== 'key-status' })
     },
   })
 
@@ -111,15 +80,15 @@ export function usePairing(initialReady: boolean) {
           status: 'invalid',
           message:
             errorMessage(status.error) ||
-            'The agent key could not be read from this device.',
+            'Your credentials could not be read from this device.',
         }
       : !status.data
         ? { status: 'absent' }
         : check.isPending
           ? { status: 'pending' }
           : check.isError
-            ? { status: 'invalid', message: errorMessage(check.error) || 'The agent key could not be verified.' }
+            ? { status: 'invalid', message: errorMessage(check.error) || 'Your account could not be verified.' }
             : { status: 'valid' }
 
-  return { pairing, save, leave, account: check.data }
+  return { pairing, leave, account: pairing.status === 'valid' ? check.data : undefined }
 }

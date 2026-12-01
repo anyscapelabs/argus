@@ -31,3 +31,9 @@ func (s *Service) webSearch(ctx context.Context, query string, maxResults int) S
 	}
 	return Search.Search(ctx, query, maxResults)
 }
+
+// WebSearch exposes the unattended web search for silent runs; it emits no
+// chat:* events.
+func WebSearch(ctx context.Context, s *Service, query string, maxResults int) Search.Answer {
+	return s.webSearch(ctx, query, maxResults)
+}

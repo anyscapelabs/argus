@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -325,8 +326,9 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 		errorMessage = result.Error.Message
 		errorCode = result.Error.Code
 	}
-	if err := s.Core.DB.FinalizeMessage(assistantID, blocks, text, msgStatus, providerStopReason, modelRef, errorMessage, errorCode, nowUnixMs()); err != nil {
-		log.Printf("chat: could not finalize message %s: %v", assistantID, err)
+	saveErr := s.Core.DB.FinalizeMessage(assistantID, blocks, text, msgStatus, providerStopReason, modelRef, errorMessage, errorCode, nowUnixMs())
+	if saveErr != nil {
+		log.Printf("chat: could not finalize message %s: %v", assistantID, saveErr)
 	}
 
 	finalMR := mr
@@ -394,7 +396,10 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 	delete(s.cancels, runID)
 	s.mu.Unlock()
 
-	s.Core.EmitEvent(Shared.EventChatMessage, map[string]any{"agent_id": agentID, "message_id": assistantID})
+	if saveErr==nil && msgStatus=="complete" && strings.TrimSpace(text)!="" {
+		category:=Shared.ReplyArrival;if Shared.IsScheduledFire(ctx){category=Shared.TaskArrival}
+		s.Core.MessageReceived(agentID,assistantID,category,false)
+	}else{s.Core.EmitEvent(Shared.EventChatMessage,map[string]any{"agent_id":agentID,"message_id":assistantID})}
 	s.Core.EmitEvent(Shared.EventChatRunFinished, map[string]any{"agent_id": agentID, "run_id": runID, "status": reqStatus})
 	s.runFinished(RunOutcome{
 		RunID:              runID,
@@ -701,9 +706,16 @@ func ExecuteGuardedTool(
 type LoopMessage struct {
 	Role    string // "user" | "assistant" | "tool"
 	Content string
+	// ToolCalls is set on assistant messages that requested tools (for
+	// providers that replay tool_use). ToolCallID/ToolName link a tool
+	// result back to its call.
+	ToolCalls  []ToolCall
+	ToolCallID string
+	ToolName   string
 }
 
 type ToolCall struct {
+	ID   string
 	Name string
 	Args string
 }
@@ -713,6 +725,8 @@ type ModelResponse struct {
 	ToolCalls    []ToolCall
 	InputTokens  int
 	OutputTokens int
+	// CostUSD is the USD cost of this turn when known (0 otherwise).
+	CostUSD float64
 }
 
 type ModelTurn func(ctx context.Context, cfg LoopConfig, messages []LoopMessage) (ModelResponse, error)
@@ -722,13 +736,32 @@ type ModelTurn func(ctx context.Context, cfg LoopConfig, messages []LoopMessage)
 type ToolExecutor func(ctx context.Context, cfg LoopConfig, call ToolCall) (string, error)
 
 type LoopConfig struct {
-	AgentID   string
-	ThreadID  string
-	System    string
-	Opening   string
-	BaseHops  int
-	MaxRounds int
-	Tools     []ToolSpec
+	// Optional caps for a single tool-free desktop request (e.g. a briefing).
+	MaxInputBytes   int
+	MaxOutputTokens int64
+	ExactModel      bool
+	AgentID         string
+	ThreadID        string
+	System          string
+	Opening         string
+	BaseHops        int
+	MaxRounds       int
+	Tools           []ToolSpec
+
+	// MaxToolCalls caps total tool calls in this run; 0 uses the global
+	// maxToolCallsPerTurn. Responsibility runs set a tighter cap.
+	MaxToolCalls int
+	// Deadline, when >0, bounds the whole run with context.WithTimeout.
+	Deadline time.Duration
+	// Spend is called after each model turn with token counts and the USD
+	// cost of that turn (0 when unknown). A non-nil error stops the run.
+	Spend func(inTokens, outTokens int, costUSD float64) error
+	// RemainingUSD bounds each request before dispatch; Done stops at a terminal tool.
+	RemainingUSD func() float64
+	Done         func() bool
+	// OnStop, when set, receives the final stop status
+	// (completed | stopped_* | cancelled | failed).
+	OnStop func(status string)
 
 	Turn ModelTurn
 	Exec ToolExecutor
@@ -738,6 +771,20 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 	started := time.Now()
 	if cfg.MaxRounds <= 0 {
 		cfg.MaxRounds = maxToolRounds
+	}
+	maxToolCalls := maxToolCallsPerTurn
+	if cfg.MaxToolCalls > 0 && cfg.MaxToolCalls < maxToolCalls {
+		maxToolCalls = cfg.MaxToolCalls
+	}
+	if cfg.Deadline > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, cfg.Deadline)
+		defer cancel()
+	}
+	finish := func(status string) {
+		if cfg.OnStop != nil {
+			cfg.OnStop(status)
+		}
 	}
 
 	guard := NewRunGuard(cfg.AgentID, cfg.ThreadID, cfg.BaseHops)
@@ -752,6 +799,7 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 	quotaHits := map[string]int{}
 	stopStatus := ""
 
+loop:
 	for round := 0; round < cfg.MaxRounds; round++ {
 		rounds = round + 1
 		if ctx.Err() != nil {
@@ -767,17 +815,32 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 		resp, err := cfg.Turn(ctx, cfg, messages)
 		usageIn += resp.InputTokens
 		usageOut += resp.OutputTokens
+		if cfg.Spend != nil {
+			if spendErr := cfg.Spend(resp.InputTokens, resp.OutputTokens, resp.CostUSD); spendErr != nil {
+				stopStatus = "stopped_budget"
+				break
+			}
+		}
 		if err != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			if errors.Is(err, ErrTurnBudget) {
+				stopStatus = "stopped_budget"
+				break
+			}
 			recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, "failed")
+			finish("failed")
 			return resp, err
 		}
 
 		if len(resp.ToolCalls) == 0 {
 			recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, "completed")
+			finish("completed")
 			return resp, nil
 		}
 
-		messages = append(messages, LoopMessage{Role: "assistant", Content: resp.Text})
+		messages = append(messages, LoopMessage{Role: "assistant", Content: resp.Text, ToolCalls: resp.ToolCalls})
 		var names []string
 		for _, call := range resp.ToolCalls {
 			names = append(names, call.Name)
@@ -786,8 +849,19 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 
 		roundFailed := true
 		for _, call := range resp.ToolCalls {
+			if ctx.Err() != nil {
+				break loop
+			}
+			if toolCalls >= maxToolCalls {
+				stopStatus = "stopped_call_budget"
+				break loop
+			}
 			toolCalls++
 			text, err := cfg.Exec(ctx, cfg, call)
+			if cfg.Done != nil && cfg.Done() {
+				stopStatus = "completed"
+				break loop
+			}
 			if err != nil {
 				text = "Tool error: " + err.Error()
 				if isQuotaRateLimitError(text) {
@@ -801,7 +875,7 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 			} else {
 				roundFailed = false
 			}
-			messages = append(messages, LoopMessage{Role: "tool", Content: text})
+			messages = append(messages, LoopMessage{Role: "tool", Content: text, ToolCallID: call.ID, ToolName: call.Name})
 		}
 		if roundFailed {
 			noProgressRounds++
@@ -809,7 +883,7 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 			noProgressRounds = 0
 		}
 
-		if toolCalls >= maxToolCallsPerTurn {
+		if toolCalls >= maxToolCalls {
 			stopStatus = "stopped_call_budget"
 			break
 		}
@@ -827,8 +901,10 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 		}
 	}
 
-	status := "completed"
-	if ctx.Err() != nil {
+	status := "stopped_round_budget"
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		status = "deadline"
+	} else if ctx.Err() != nil {
 		status = "cancelled"
 	} else if stopStatus != "" {
 		status = stopStatus
@@ -836,6 +912,7 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 		status = "stopped_repeating"
 	}
 	recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, status)
+	finish(status)
 	return ModelResponse{}, nil
 }
 

@@ -1,231 +1,245 @@
 package Account
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anyscapelabs/argus/Keyring"
 	"github.com/anyscapelabs/argus/Services/Shared"
 )
 
-// The desktop agent authenticates to the argus-router API with a long-lived
-// account key created from the web dashboard ("console/keys"). The key lives
-// in the OS keyring and travels as the `x-api-key` header; the backend turns
-// it into a user identity, the user's plan, and the model allowlist.
-const (
-	keyRef   = "account/key"
-	keyCheck = "asp_live"
-	httpWait = 15 * time.Second
-	httpCap  = int64(1 << 20)
-)
-
-type Service struct {
-	Core *Shared.Core
-}
-
 const offlineGrace = 7 * 24 * time.Hour
 
-// SaveKey stores the pasted account key in the OS keyring. The key is never
-// echoed back by any binding — GetKeyStatus reports presence only.
+type Service struct {
+	BeforeTenantChange func() func()
+	Core               *Shared.Core
+	accountMu          sync.Mutex
+	flowMu             sync.Mutex
+	pending            *deviceFlow
+}
+
+func (s *Service) fenceTenant() func() {
+	if s.BeforeTenantChange != nil {
+		return s.BeforeTenantChange()
+	}
+	return func() {}
+}
+
+func (s *Service) clearSnapshot() error {
+	if s.Core == nil || s.Core.DB == nil {
+		return nil
+	}
+	return s.Core.DB.DeleteAccountEntitlements()
+}
+
+func storageError(err error) *Shared.ActionError {
+	return Shared.NewError(Shared.CodeStorage, err.Error())
+}
+
 func (s *Service) SaveKey(key string) Shared.SaveAccountKeyResult {
 	key = strings.TrimSpace(key)
-	if !strings.HasPrefix(key, keyCheck) {
-		return Shared.SaveAccountKeyResult{
-			Error: Shared.NewError(Shared.CodeKeyFormat, "This doesn't look like an Argus agent key. Keys start with 'asp_live' — copy the full key from the dashboard."),
+	if !strings.HasPrefix(key, "asp_live") {
+		return Shared.SaveAccountKeyResult{Error: Shared.NewError(Shared.CodeKeyFormat, "Argus API keys start with 'asp_live'.")}
+	}
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	defer s.fenceTenant()()
+	if previous, _ := Keyring.GetSecret(Keyring.AccountKeyRef); previous != key {
+		if err := s.clearSnapshot(); err != nil {
+			return Shared.SaveAccountKeyResult{Error: storageError(err)}
 		}
 	}
-	if err := Keyring.SetSecret(keyRef, key); err != nil {
-		return Shared.SaveAccountKeyResult{
-			Error: Shared.NewError(Shared.CodeStorage, fmt.Sprintf("Could not store the agent key: %v", err)),
-		}
+	if err := Keyring.SetSecret(Keyring.AccountKeyRef, key); err != nil {
+		return Shared.SaveAccountKeyResult{Error: storageError(err)}
 	}
+	// New API key takes precedence over any existing session.
+	_ = Keyring.DeleteSecret(Keyring.SessionRef)
 	return Shared.SaveAccountKeyResult{Ok: true}
 }
 
-// GetKeyStatus lets the shell decide which screen to show without touching
-// the secret value itself.
 func (s *Service) GetKeyStatus() Shared.KeyStatusResult {
-	_, err := Keyring.GetSecret(keyRef)
-	if err != nil {
-		if !errors.Is(err, Keyring.ErrNotFound) {
-			return Shared.KeyStatusResult{
-				Error: Shared.NewError(Shared.CodeStorage, fmt.Sprintf("Could not read the agent key: %v", err)),
-			}
-		}
-		return Shared.KeyStatusResult{Status: &Shared.KeyStatus{HasKey: false}}
+	_, err := Keyring.GetRouterCredential()
+	if err != nil && !errors.Is(err, Keyring.ErrNotFound) {
+		return Shared.KeyStatusResult{Error: storageError(err)}
 	}
-	return Shared.KeyStatusResult{Status: &Shared.KeyStatus{HasKey: true}}
+	return Shared.KeyStatusResult{Status: &Shared.KeyStatus{HasKey: err == nil}}
 }
 
 func (s *Service) DeleteKey() Shared.SaveAccountKeyResult {
-	err := Keyring.DeleteSecret(keyRef)
-	if err != nil && !errors.Is(err, Keyring.ErrNotFound) {
-		return Shared.SaveAccountKeyResult{
-			Error: Shared.NewError(Shared.CodeStorage, fmt.Sprintf("Could not remove the agent key: %v", err)),
-		}
-	}
+	s.CancelSignIn()
+	s.accountMu.Lock()
+	session, _ := Keyring.GetSession()
+	release := s.fenceTenant()
+	err := errors.Join(Keyring.DeleteSecret(Keyring.AccountKeyRef), Keyring.DeleteSecret(Keyring.SessionRef), s.clearSnapshot())
 	if s.Core != nil && s.Core.DB != nil {
-		_ = s.Core.DB.DeleteAccountEntitlements()
-		// The provider-config row doubles as the "where model traffic goes"
-		// override written at pairing time (D5); clearing it reverts the
-		// backend to the overlay's default until the next pair.
-		_ = s.Core.DB.RemoveProviderConfig(Shared.RouterProviderID)
+		err = errors.Join(err, s.Core.DB.RemoveProviderConfig(Shared.RouterProviderID))
+	}
+	release()
+	s.accountMu.Unlock()
+	if session.Token != "" {
+		revokeSession(session)
+	}
+	if err != nil {
+		return Shared.SaveAccountKeyResult{Error: storageError(err)}
 	}
 	return Shared.SaveAccountKeyResult{Ok: true}
 }
 
-// Entitlements verifies the stored key against the argus-router API and
-// returns the identity + plan the agent may use. A revoked or malformed key
-// surfaces as a typed error so the shell can route the operator back to
-// pairing.
-func (s *Service) Entitlements(serverURL string) Shared.EntitlementsView {
-	key, err := Keyring.GetSecret(keyRef)
+func readEntitlements(ctx context.Context, serverURL string, cred Keyring.RouterCredential) (Shared.EntitlementsView, int) {
+	status, body, err := gatewayRequest(ctx, serverURL+"/api/v1/account/entitlements", nil, cred)
 	if err != nil {
-		if errors.Is(err, Keyring.ErrNotFound) {
-			return Shared.EntitlementsView{
-				Error: Shared.NewError(Shared.CodeNotConfigured, "No agent key is paired yet."),
-			}
-		}
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeStorage, fmt.Sprintf("Could not read the agent key: %v", err)),
-		}
+		return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeNetwork, "Could not reach the Argus server.")}, status
 	}
-
-	serverURL = strings.TrimRight(strings.TrimSpace(serverURL), "/")
-	if serverURL == "" {
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeBadInput, "The Argus server address is not configured."),
-		}
-	}
-
-	// cached returns the last successful snapshot when it is still within the
-	// offline grace window. Used both for transport failures and non-auth HTTP
-	// failures so a paired app can keep running without the network.
-	cached := func() (Shared.EntitlementsView, bool) {
-		if s.Core == nil || s.Core.DB == nil {
-			return Shared.EntitlementsView{}, false
-		}
-		payload, fetchedAt, found, err := s.Core.DB.GetAccountEntitlements()
-		if err != nil || !found {
-			return Shared.EntitlementsView{}, false
-		}
-		if time.Since(time.Unix(fetchedAt, 0)) > offlineGrace {
-			return Shared.EntitlementsView{}, false
-		}
-		var view Shared.Entitlements
-		if json.Unmarshal([]byte(payload), &view) != nil {
-			return Shared.EntitlementsView{}, false
-		}
-		view.Offline = true
-		// The offline path still wants model traffic at the paired backend —
-		// the sign-out may have cleared the override, but the pairing key is
-		// still in the keyring and the cached tenant is still valid.
-		_ = s.saveProviderOverride(serverURL)
-		return Shared.EntitlementsView{Account: &view}, true
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), httpWait)
-	defer cancel()
-
-	request, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		serverURL+"/api/v1/account/entitlements",
-		nil,
-	)
-	if err != nil {
-		if v, ok := cached(); ok {
-			return v
-		}
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeNetwork, fmt.Sprintf("Could not build the request: %v", err)),
-		}
-	}
-	request.Header.Set("x-api-key", key)
-
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		if v, ok := cached(); ok {
-			return v
-		}
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeNetwork, fmt.Sprintf("Could not reach the Argus server: %v", err)),
-		}
-	}
-	defer func() { _ = response.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(response.Body, httpCap))
-	if err != nil {
-		if v, ok := cached(); ok {
-			return v
-		}
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeBadResponse, fmt.Sprintf("Could not read the server response: %v", err)),
-		}
-	}
-
-	if response.StatusCode/100 != 2 {
-		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-			if s.Core != nil && s.Core.DB != nil {
-				_ = s.Core.DB.DeleteAccountEntitlements()
-			}
-			var envelope struct {
-				Error *Shared.ActionError `json:"error"`
-			}
-			if json.Unmarshal(body, &envelope) == nil && envelope.Error != nil {
-				return Shared.EntitlementsView{Error: envelope.Error}
-			}
-			return Shared.EntitlementsView{
-				Error: Shared.NewError(Shared.CodeInvalidKey, "This agent key is no longer valid. Pair the app again from the dashboard."),
-			}
-		}
-		if v, ok := cached(); ok {
-			return v
-		}
+	if status/100 != 2 {
 		var envelope struct {
 			Error *Shared.ActionError `json:"error"`
 		}
 		if json.Unmarshal(body, &envelope) == nil && envelope.Error != nil {
-			return Shared.EntitlementsView{Error: envelope.Error}
+			return Shared.EntitlementsView{Error: envelope.Error}, status
 		}
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeBadResponse, fmt.Sprintf("The server responded with status %d", response.StatusCode)),
+		if status == 401 || status == 403 {
+			return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeInvalidKey, "Sign in again to continue.")}, status
+		}
+		return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeBadResponse, fmt.Sprintf("The server responded with status %d", status))}, status
+	}
+	var account Shared.Entitlements
+	if json.Unmarshal(body, &account) != nil || account.User.ID == "" {
+		return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeBadResponse, "The server did not return an account.")}, status
+	}
+	return Shared.EntitlementsView{Account: &account}, status
+}
+
+// A credential change may not unlock cached data until the gateway has identified its tenant.
+func (s *Service) activate(serverURL string, view *Shared.Entitlements, change func() error) error {
+	if s.Core == nil || s.Core.DB == nil {
+		return errors.New("account storage is not ready")
+	}
+	previous, _, err := s.Core.DB.GetAppSetting(tenantSettingKey)
+	if err != nil {
+		return err
+	}
+	if change != nil || previous != view.User.ID {
+		defer s.fenceTenant()()
+		if err := s.clearSnapshot(); err != nil {
+			return err
+		}
+		if err := s.isolateAccount(previous, view.User.ID); err != nil {
+			return err
 		}
 	}
-
-	view := &Shared.Entitlements{}
-	if decodeErr := json.NewDecoder(bytes.NewReader(body)).Decode(view); decodeErr != nil {
-		if v, ok := cached(); ok {
-			return v
-		}
-		return Shared.EntitlementsView{
-			Error: Shared.NewError(Shared.CodeBadResponse, fmt.Sprintf("The server response was unreadable: %v", decodeErr)),
+	if err := s.saveProviderOverride(serverURL); err != nil {
+		return err
+	}
+	if change != nil {
+		if err := change(); err != nil {
+			return err
 		}
 	}
-	view.Offline = false
+	body, err := json.Marshal(view)
+	if err != nil {
+		return err
+	}
+	return s.Core.DB.SaveAccountEntitlements(string(body), time.Now().Unix())
+}
 
-	// Isolate account tenants before anything else: if this key belongs to a
-	// different account than the one that last paired on this machine, the
-	// previous tenant's local data is gone now — never visible to the new
-	// pairing. Same tenant / fresh install: nothing is purged.
-	_ = s.isolateAccount(view.User.ID)
-	// Point the model-traffic provider at the same backend this key paired
-	// with, honoring VITE_ARGUS_API_URL in dev (D5).
-	_ = s.saveProviderOverride(serverURL)
+func (s *Service) cachedAccount() *Shared.Entitlements {
+	if s.Core == nil || s.Core.DB == nil {
+		return nil
+	}
+	payload, at, found, err := s.Core.DB.GetAccountEntitlements()
+	if err != nil || !found || time.Since(time.Unix(at, 0)) > offlineGrace {
+		return nil
+	}
+	var view Shared.Entitlements
+	if json.Unmarshal([]byte(payload), &view) != nil || view.User.ID == "" {
+		return nil
+	}
+	view.Offline = true
+	return &view
+}
 
-	// Persist the successful snapshot for offline use.
-	if s.Core != nil && s.Core.DB != nil {
-		if payload, merr := json.Marshal(view); merr == nil {
-			_ = s.Core.DB.SaveAccountEntitlements(string(payload), time.Now().Unix())
+func (s *Service) Entitlements(serverURL string) Shared.EntitlementsView {
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	serverURL = strings.TrimRight(strings.TrimSpace(serverURL), "/")
+	cred, err := Keyring.GetRouterCredential()
+	if errors.Is(err, Keyring.ErrNotFound) {
+		return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeNotConfigured, "Sign in to Argus to continue.")}
+	}
+	if err != nil {
+		return Shared.EntitlementsView{Error: storageError(err)}
+	}
+	if !validHTTPURL(serverURL) || (cred.ServerURL != "" && cred.ServerURL != serverURL) {
+		return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeBadInput, "Sign in to the configured Argus gateway.")}
+	}
+	view, status := readEntitlements(context.Background(), serverURL, cred)
+	var change func() error
+
+	if status == http.StatusUnauthorized {
+		// Session expired or invalid. Clear snapshot and try API key fallback.
+		if err := s.clearSnapshot(); err != nil {
+			return Shared.EntitlementsView{Error: storageError(err)}
+		}
+		if cred.ServerURL != "" {
+			key, err := Keyring.GetSecret(Keyring.AccountKeyRef)
+			if err == nil {
+				// Try API key.
+				keyView, keyStatus := readEntitlements(context.Background(), serverURL, Keyring.RouterCredential{Token: key})
+				if keyStatus/100 == 2 {
+					// API key works.
+					if keyView.Account != nil && keyView.Account.User.ID != cred.UserID {
+						// Different user: delete session and refuse.
+						change = func() error { return Keyring.DeleteSecret(Keyring.SessionRef) }
+						_ = change()
+						return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeInvalidKey, "Your session expired. Sign in again.")}
+					}
+					// Same user: switch to API key, delete session.
+					change = func() error { return Keyring.DeleteSecret(Keyring.SessionRef) }
+					view = keyView
+				} else if keyStatus == http.StatusUnauthorized || keyStatus == http.StatusForbidden {
+					// API key also invalid: delete session and return API key error.
+					change = func() error { return Keyring.DeleteSecret(Keyring.SessionRef) }
+					_ = change()
+					return keyView
+				} else {
+					// Network or other error: cannot verify API key. Delete session and return network error.
+					change = func() error { return Keyring.DeleteSecret(Keyring.SessionRef) }
+					_ = change()
+					return Shared.EntitlementsView{Error: Shared.NewError(Shared.CodeNetwork, "Could not verify your API key.")}
+				}
+			} else if errors.Is(err, Keyring.ErrNotFound) {
+				// No API key: delete session and return session error.
+				change = func() error { return Keyring.DeleteSecret(Keyring.SessionRef) }
+				_ = change()
+				return view
+			} else {
+				return Shared.EntitlementsView{Error: storageError(err)}
+			}
+		}
+	} else if status == http.StatusForbidden {
+		// Session forbidden (e.g., email not verified). Clear snapshot, delete session, return error.
+		if err := s.clearSnapshot(); err != nil {
+			return Shared.EntitlementsView{Error: storageError(err)}
+		}
+		change = func() error { return Keyring.DeleteSecret(Keyring.SessionRef) }
+		_ = change()
+		return view
+	} else if view.Error != nil {
+		// Session returned an error (not 401/403). Try cached account if same user and same issuer (or legacy key).
+		if cached := s.cachedAccount(); cached != nil && (cred.ServerURL == "" || cached.User.ID == cred.UserID) {
+			return Shared.EntitlementsView{Account: cached}
 		}
 	}
-
-	return Shared.EntitlementsView{Account: view}
+	if view.Error == nil {
+		if err := s.activate(serverURL, view.Account, change); err != nil {
+			return Shared.EntitlementsView{Error: storageError(err)}
+		}
+	}
+	return view
 }

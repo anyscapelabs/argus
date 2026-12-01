@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -359,10 +360,12 @@ func (s *Service) executeEmailSend(
 	msgID, threadID, err := api.sendDraft(ctx, draftID)
 	if err == nil {
 		receiptJSON, _ := json.Marshal(map[string]string{"draft_id": draftID})
-		_ = Storage.RecordActionReceipt(db, Storage.ActionReceipt{
+		if err := Storage.RecordActionReceipt(db, Storage.ActionReceipt{
 			ActionID: action.ID, MessageID: msgID, ThreadID: threadID,
 			DraftID: draftID, ReceiptJSON: string(receiptJSON),
-		})
+		}); err != nil {
+			return missingReceipt(db, action.ID)
+		}
 		_ = Storage.SetActionStatus(db, action.ID, "succeeded")
 		return emailOutcome{
 			status: "succeeded",
@@ -407,10 +410,12 @@ func (s *Service) reconcileEmailSend(
 	msgID, threadID, found, err := api.searchSentMessage(ctx, action.OpID)
 	if err == nil && found {
 		receiptJSON, _ := json.Marshal(map[string]string{"draft_id": draftID})
-		_ = Storage.RecordActionReceipt(db, Storage.ActionReceipt{
+		if err := Storage.RecordActionReceipt(db, Storage.ActionReceipt{
 			ActionID: action.ID, MessageID: msgID, ThreadID: threadID,
 			DraftID: draftID, ReceiptJSON: string(receiptJSON),
-		})
+		}); err != nil {
+			return missingReceipt(db, action.ID)
+		}
 		_ = Storage.SetActionStatus(db, action.ID, "succeeded")
 		record("message_search", true, "succeeded", "found sent message "+msgID)
 		return emailOutcome{
@@ -452,6 +457,11 @@ func emailFailedResult(actionID, message string) string {
 	return fmt.Sprintf(
 		"EMAIL SEND FAILED (action %s): %s. The message was NOT sent. You may tell the user it failed and why. Do not retry without asking.",
 		actionID, message)
+}
+
+func missingReceipt(db *sql.DB, id string) emailOutcome {
+	_ = Storage.SetActionStatus(db, id, "unknown")
+	return emailOutcome{status: "unknown", message: "The provider receipt could not be stored.", modelResult: "Send unconfirmed: check the Sent folder. Do not resend.", isError: true}
 }
 
 // isClientRejected separates "Google said no" from "we never heard back".
@@ -548,13 +558,52 @@ func (g gmailAPI) sendDraft(ctx context.Context, draftID string) (messageID, thr
 		ID       string `json:"id"`
 		ThreadID string `json:"threadId"`
 	}
-	if err := g.do(ctx, http.MethodPost, "/gmail/v1/users/me/drafts/"+draftID+"/send", string(payload), &out); err != nil {
+	if err := g.do(ctx, http.MethodPost, "/gmail/v1/users/me/drafts/send", string(payload), &out); err != nil {
 		return "", "", err
 	}
 	if out.ID == "" {
 		return "", "", &gmailAPIError{Code: 500, Message: "send response contained no message id"}
 	}
 	return out.ID, out.ThreadID, nil
+}
+
+// ApprovalEmail is the frozen user-visible envelope. It carries connection
+// identity rather than credentials. This package function is not a Wails API.
+type ApprovalEmail struct {
+	To           []string `json:"to"`
+	CC           []string `json:"cc,omitempty"`
+	Subject      string   `json:"subject"`
+	Body         string   `json:"body"`
+	ConnectionID string   `json:"connection_id"`
+	From         string   `json:"from"`
+}
+
+func SendApprovedEmail(ctx context.Context, s *Service, a Storage.Action, p ApprovalEmail) error {
+	db := s.Core.DB.SQL()
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	hash := sha256.Sum256(append([]byte("email_send\x00"), raw...))
+	now := time.Now().UnixMilli()
+	res, err := db.Exec(`UPDATE actions SET status='running',updated_at=? WHERE id=? AND status='requested' AND kind='email_send' AND op_id=? AND request_json=? AND EXISTS (
+		SELECT 1 FROM responsibility_approvals ap JOIN responsibilities r ON r.id=ap.responsibility_id JOIN agent_connections b ON b.agent_id=r.agent_id JOIN mcp_connections m ON m.id=b.connection_id
+		WHERE ap.status='approved' AND ap.action_kind='email_send' AND ap.action_id=actions.id AND ap.payload_hash=? AND ap.payload_json=? AND ap.expires_at>? AND r.status='waiting_approval' AND r.deadline_at>? AND r.agent_id=? AND m.id=? AND m.server_id='gmail' AND m.status='connected' AND m.account_email=?)`, now, a.ID, a.OpID, string(raw), hex.EncodeToString(hash[:]), string(raw), now, now, a.AgentID, p.ConnectionID, p.From)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return errors.New("send does not match an executable approval")
+	}
+	conn, ok, err := Storage.GetMCPConnection(db, p.ConnectionID)
+	if err != nil || !ok {
+		return errors.New("Gmail connection unavailable")
+	}
+	o := s.executeEmailSend(ctx, db, a, conn, p.To, p.CC, p.Subject, p.Body)
+	if o.isError {
+		return errors.New(o.status)
+	}
+	return nil
 }
 
 func (g gmailAPI) draftExists(ctx context.Context, draftID string) (bool, error) {

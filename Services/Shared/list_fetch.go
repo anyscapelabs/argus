@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/anyscapelabs/argus/Models"
 	"github.com/anyscapelabs/argus/Provider"
 )
 
@@ -15,14 +16,15 @@ const (
 )
 
 type openAIModelPage struct {
-	ID            string  `json:"id"`
-	DisplayName   string  `json:"display_name"`
-	Name          string  `json:"name"`
-	OwnedBy       string  `json:"owned_by"`
-	ContextLength float64 `json:"context_length"`
-	ContextWindow float64 `json:"context_window"`
-	MaxModelLen   float64 `json:"max_model_len"`
-	Type          string  `json:"type"`
+	Cost          *Models.Cost `json:"cost"`
+	ID            string       `json:"id"`
+	DisplayName   string       `json:"display_name"`
+	Name          string       `json:"name"`
+	OwnedBy       string       `json:"owned_by"`
+	ContextLength float64      `json:"context_length"`
+	ContextWindow float64      `json:"context_window"`
+	MaxModelLen   float64      `json:"max_model_len"`
+	Type          string       `json:"type"`
 }
 
 func fetchOpenAICompat(ctx context.Context, provider Provider.Provider, override string, extraHeaders map[string]string, key string) ([]LiveModel, *ActionError) {
@@ -56,6 +58,7 @@ func keepChat(in []openAIModelPage) []LiveModel {
 			name = m.ID
 		}
 		out = append(out, LiveModel{
+			Cost:       m.Cost,
 			ID:         m.ID,
 			Name:       name,
 			ContextLen: int64FromFloat(pickPositiveNumber(m.ContextLength, m.ContextWindow, m.MaxModelLen)),

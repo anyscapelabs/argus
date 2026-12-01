@@ -14,6 +14,9 @@ import (
 // artifacts, permissions), so `PurgeAccountTables` wipes them by identity
 // change, never on a plain sign-out.
 var accountTables = []string{
+	"briefing_items", "daily_briefings",
+	"responsibility_approvals", "responsibility_events", "responsibility_runs", "responsibility_triggers",
+	"action_receipts", "action_reconciliations", "actions",
 	"message_reactions",
 	"attachments",
 	"artifact_versions",
@@ -39,6 +42,7 @@ var accountTables = []string{
 	"custom_models",
 	"seq_counters",
 	"agent_profiles",
+	"responsibilities",
 }
 
 // PurgeAccountTables deletes every account-scoped row and the entitlement
@@ -87,6 +91,10 @@ func (db *DB) PurgeAccountTables() error {
 		VALUES (?, '', '', NULL, '', ?, '', '', '')`, GlobalMemoryAgentID, nowRFC3339()); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("storage: account purge memory owner failed: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM app_settings WHERE key GLOB 'briefing.*'`); err != nil {
+		_ = tx.Rollback()
+		return err
 	}
 	if _, err := tx.Exec("DELETE FROM account_entitlements"); err != nil {
 		_ = tx.Rollback()

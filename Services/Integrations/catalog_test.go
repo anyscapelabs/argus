@@ -1,6 +1,13 @@
 package Integrations
 
-import "testing"
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestDefaultCatalogIncludesProactiveConnectors(t *testing.T) {
 	catalog, err := Default()
@@ -31,5 +38,39 @@ func TestDefaultCatalogIncludesProactiveConnectors(t *testing.T) {
 		if !found {
 			t.Errorf("missing proactive integration %q", id)
 		}
+	}
+}
+
+func TestRefreshReplacesCatalogAndPersistsCache(t *testing.T) {
+	cat, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
+			t.Errorf("Authorization = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"version":1,"integrations":[{"id":"example","name":"Example","description":"","icon":"https://cdn.example.test/example.png","url":"https://mcp.example.test","oauth":{"mode":"dynamic"}}]}`))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	if err := cat.Refresh(context.Background(), server.URL, "test-key", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cat.Get("example"); !ok {
+		t.Fatal("remote registry was not installed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "integrations.json")); err != nil {
+		t.Fatalf("cache not written: %v", err)
+	}
+}
+
+func TestLoadCachedFallsBackToEmbeddedCatalog(t *testing.T) {
+	cat, err := LoadCached(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cat.Get("gmail"); !ok {
+		t.Fatal("embedded fallback was not retained")
 	}
 }

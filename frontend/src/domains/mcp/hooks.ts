@@ -17,7 +17,7 @@ export function useMCPConnectFlow(agentID = 'default') {
 
   useEffect(() => {
     pendingMCPConnects(agentID).then((l) => {
-      const v = l && l[0]
+      const v = l && l.filter((item) => item.source !== 'page')[0]
       if (!v) return
       setMcpConnect(v)
       setMcpState(v.state || 'requested')
@@ -26,7 +26,7 @@ export function useMCPConnectFlow(agentID = 'default') {
     const unsubs = [
       Events.On('mcp:connect:status', (event: any) => {
         const payload = (event?.data ?? event) as any
-        if (!payload?.request_id || payload.agent_id !== agentID) return
+        if (!payload?.request_id || payload.agent_id !== agentID || payload.source === 'page') return
         if (payload.state === 'requested') {
           setMcpConnect({
             request_id: payload.request_id,

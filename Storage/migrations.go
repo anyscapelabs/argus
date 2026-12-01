@@ -1,6 +1,7 @@
 package Storage
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 )
@@ -41,6 +42,9 @@ func (db *DB) migrate() error {
 		migration22,
 		migration23,
 		migration24,
+		migration25,
+		migration26,
+		migration27,
 	}
 
 	for i := version; i < len(migrations); i++ {
@@ -816,4 +820,117 @@ func migration24(db *DB) error {
 		return err
 	}
 	return nil
+}
+
+// migration25 adds the Responsibility Engine: durable long-horizon work.
+// responsibilities holds the goal and current state; responsibility_triggers
+// what wakes it; responsibility_runs one bounded execution; responsibility_events
+// an append-only log; responsibility_approvals one consequential action waiting
+// for the user. All agent-scoped and purged on account change. artifacts gains
+// a responsibility_id so results live in artifacts, not in the responsibility row.
+func migration25(db *DB) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS responsibilities (
+			id TEXT PRIMARY KEY,
+			agent_id TEXT NOT NULL,
+			title TEXT NOT NULL,
+			goal TEXT NOT NULL,
+			success_criteria_json TEXT NOT NULL DEFAULT '[]',
+			status TEXT NOT NULL DEFAULT 'draft',
+			status_reason TEXT NOT NULL DEFAULT '',
+			progress_json TEXT NOT NULL DEFAULT '{"done":0,"target":0,"unit":""}',
+			next_action TEXT NOT NULL DEFAULT '',
+			next_run_at INTEGER,
+			deadline_at INTEGER,
+			budget_json TEXT NOT NULL DEFAULT '{}',
+			tool_scope_json TEXT NOT NULL DEFAULT '[]',
+			runs_today INTEGER NOT NULL DEFAULT 0,
+			runs_day TEXT NOT NULL DEFAULT '',
+			consecutive_failures INTEGER NOT NULL DEFAULT 0,
+			spend_today_usd REAL NOT NULL DEFAULT 0,
+			origin_message_id TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			completed_at INTEGER,
+			version INTEGER NOT NULL DEFAULT 0,
+			paused_from TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibilities_agent ON responsibilities(agent_id, status, updated_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibilities_due ON responsibilities(status, next_run_at)`,
+		`CREATE TABLE IF NOT EXISTS responsibility_triggers (
+			id TEXT PRIMARY KEY,
+			responsibility_id TEXT NOT NULL REFERENCES responsibilities(id) ON DELETE CASCADE,
+			cursor_json TEXT NOT NULL DEFAULT '{}',
+			type TEXT NOT NULL,
+			at INTEGER,
+			schedule_json TEXT NOT NULL DEFAULT '',
+			event TEXT NOT NULL DEFAULT '',
+			filter_json TEXT NOT NULL DEFAULT '{}',
+			active INTEGER NOT NULL DEFAULT 1,
+			last_fired_at INTEGER
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibility_triggers_resp ON responsibility_triggers(responsibility_id, active)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibility_triggers_event ON responsibility_triggers(type, event, active)`,
+		`CREATE TABLE IF NOT EXISTS responsibility_runs (
+			id TEXT PRIMARY KEY,
+			responsibility_id TEXT NOT NULL REFERENCES responsibilities(id) ON DELETE CASCADE,
+			trigger_id TEXT NOT NULL DEFAULT '',
+			started_at INTEGER NOT NULL,
+			ended_at INTEGER,
+			stop_reason TEXT NOT NULL DEFAULT '',
+			result_json TEXT NOT NULL DEFAULT '',
+			tool_calls INTEGER NOT NULL DEFAULT 0,
+			rounds INTEGER NOT NULL DEFAULT 0,
+			input_tokens INTEGER NOT NULL DEFAULT 0,
+			output_tokens INTEGER NOT NULL DEFAULT 0,
+			cost_usd REAL NOT NULL DEFAULT 0,
+			error TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibility_runs_resp ON responsibility_runs(responsibility_id, started_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS responsibility_events (
+			id TEXT PRIMARY KEY,
+			responsibility_id TEXT NOT NULL REFERENCES responsibilities(id) ON DELETE CASCADE,
+			run_id TEXT NOT NULL DEFAULT '',
+			type TEXT NOT NULL,
+			payload_json TEXT NOT NULL DEFAULT '{}',
+			dedupe_key TEXT NOT NULL UNIQUE,
+			created_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibility_events_resp ON responsibility_events(responsibility_id, created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS responsibility_approvals (
+			id TEXT PRIMARY KEY,
+			responsibility_id TEXT NOT NULL REFERENCES responsibilities(id) ON DELETE CASCADE,
+			run_id TEXT NOT NULL DEFAULT '',
+			action_kind TEXT NOT NULL,
+			payload_json TEXT NOT NULL DEFAULT '{}',
+			payload_hash TEXT NOT NULL,
+			summary TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending',
+			action_id TEXT REFERENCES actions(id),
+			expires_at INTEGER,
+			resolved_at INTEGER,
+			settled_at INTEGER
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_responsibility_approvals_resp ON responsibility_approvals(responsibility_id, status)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_resp_pending ON responsibility_approvals(responsibility_id) WHERE status='pending'`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_resp_running ON responsibility_runs(responsibility_id) WHERE ended_at IS NULL`,
+	}
+	return db.WithTx(func(tx *sql.Tx) error {
+		for _, q := range statements {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
+		}
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('artifacts') WHERE name='responsibility_id')`).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := tx.Exec(`ALTER TABLE artifacts ADD COLUMN responsibility_id TEXT REFERENCES responsibilities(id) ON DELETE SET NULL`); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_artifact_responsibility ON artifacts(responsibility_id,updated_at)`)
+		return err
+	})
 }

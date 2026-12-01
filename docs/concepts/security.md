@@ -15,11 +15,11 @@ The frontend receives status and data needed for the UI, but not secret material
 
 ## Secrets and credentials
 
-### Account key
+### Desktop session and legacy account key
 
-- The paired desktop agent key is stored in the OS keyring under service `argus`, ref `account/key` (`Keyring/keyring.go`, `Services/Account/service.go`).
-- The frontend never receives the raw key; it only sees pairing/account status and errors.
-- The key is sent to the gateway when verifying entitlements (`/api/v1/account/entitlements`) and for authenticated gateway/model flows as designed by the router/account integration.
+- Sign-in opens the console with a public user code. The private device code stays in Go memory. After approval by a verified user, Go redeems it and verifies entitlements before activating the account.
+- The desktop stores its independent Better Auth session and issuer in the OS keyring under service `argus`, ref `account/session`. `argus://auth/complete` only brings the window forward and wakes the poll; it carries no credential.
+- Gateway calls prefer the session. For voice, the webview opens a WebSocket with a single-use, 30-second ticket. Older installs can still use their saved `account/key` API key.
 
 ### MCP tokens and sessions
 
@@ -39,7 +39,7 @@ The frontend receives status and data needed for the UI, but not secret material
 
 ## Pairing, entitlements, and offline access
 
-- Pairing verifies the agent key against the gateway and caches the entitlements snapshot in SQLite (`account_entitlements`) for offline use (`Services/Account/service.go`, `Storage/account_entitlements.go`).
+- Sign-in verifies the account against the gateway and caches the entitlements snapshot in SQLite (`account_entitlements`) for offline use (`Services/Account/service.go`, `Storage/account_entitlements.go`).
 - Cached entitlements may be served when the gateway is unreachable within the offline grace period (7 days), and the account view is marked offline.
 - Authentication failures (invalid/revoked/expired key, verification failures) do not reuse cached entitlements; cached data is cleared on auth failure paths.
 - On successful pairing/verification, Argus records the provider base URL override for routed model traffic so requests go to the backend the key paired with.
@@ -49,7 +49,7 @@ The frontend receives status and data needed for the UI, but not secret material
 Argus treats local account-scoped data as belonging to the current paired tenant.
 
 - The current tenant is tracked in `app_settings` (`account/tenant_user_id`, `Services/Account/tenant.go`).
-- **Sign-out** removes the account key from the keyring, clears cached entitlements, and removes the router provider override. It does not wipe the tenant’s local workspace by itself.
+- **Sign-out** removes local account credentials, clears cached entitlements and the router override, and requests revocation of the desktop session. If offline, local sign-out still completes. The browser has its own session.
 - **Pairing a different account** triggers isolation: account-scoped tables are purged (`Storage.PurgeAccountTables()`), the router provider override is removed, and the new tenant is recorded.
 
 ### What purge covers

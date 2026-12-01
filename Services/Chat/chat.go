@@ -19,6 +19,7 @@ import (
 	"github.com/anyscapelabs/argus/Router"
 	"github.com/anyscapelabs/argus/Services/Artifacts"
 	"github.com/anyscapelabs/argus/Services/Browser"
+	"github.com/anyscapelabs/argus/Services/Code"
 	"github.com/anyscapelabs/argus/Services/MCP"
 	"github.com/anyscapelabs/argus/Services/MCPConnect"
 	"github.com/anyscapelabs/argus/Services/Permission"
@@ -27,11 +28,13 @@ import (
 )
 
 type Service struct {
-	Core        *Shared.Core
-	Permissions *Permission.Service
-	MCP         *MCP.Service
-	MCPConnect  *MCPConnect.Service
-	Skills      *Skills.Service
+	GoalTool     func(ctx context.Context, agent, origin, text, name, args string) (string, error)
+	GoalsEnabled func() bool
+	Core         *Shared.Core
+	Permissions  *Permission.Service
+	MCP          *MCP.Service
+	MCPConnect   *MCPConnect.Service
+	Skills       *Skills.Service
 	// Artifacts stores the documents the agent writes. Unattended-safe by
 	// design: unlike the file tools it needs no permission grant, which is what
 	// lets a routine produce a report on a machine nobody is sitting at.
@@ -41,6 +44,9 @@ type Service struct {
 	// unattended routine can look but not submit. Nil means this build has no
 	// browser support, and the tool is not offered at all.
 	Browser *Browser.Service
+	// Code is the bundled specialist coding agent. It is only invoked through
+	// delegate_code, which applies a separate workspace-scoped permission gate.
+	Code *Code.Service
 
 	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc
@@ -289,6 +295,12 @@ func (s *Service) Status(agentID string) Shared.AgentStatusResult {
 	s.mu.Lock()
 	runID := s.agentRun[agentID]
 	_, busy := s.agentRun[agentID]
+	// A silent slot participates in exclusion, but never restores a chat
+	// spinner or stop button when a user opens the agent mid-run.
+	if strings.HasPrefix(runID, "silent:") {
+		busy = false
+		runID = ""
+	}
 	s.mu.Unlock()
 	return Shared.AgentStatusResult{
 		Status: Shared.AgentStatusView{

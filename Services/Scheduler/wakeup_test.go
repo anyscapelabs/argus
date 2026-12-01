@@ -8,6 +8,7 @@ import (
 	"time"
 
 	servicechat "github.com/anyscapelabs/argus/Services/Chat"
+	"github.com/anyscapelabs/argus/Services/Scheduler/wake"
 	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
 )
@@ -59,9 +60,8 @@ func TestPokeFiresBusyDeferredTaskImmediately(t *testing.T) {
 	defer s.cancel()
 	// Pretend the probe already passed: the sweep must not sit on the
 	// offline retry path for a test about wake-ups.
-	s.onlineAt = time.Now()
-	s.onlineOK = true
-	s.wake = make(chan struct{}, 1)
+	s.connectivity = wake.NewOnlineWithProber(func() bool { return true })
+	s.wake = wake.NewPoke()
 
 	go s.loop()
 

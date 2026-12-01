@@ -8,7 +8,7 @@ tools reach the agent. The feature catalog is in [features](../reference/feature
 
 | Piece | Where it lives |
 |---|---|
-| Integration catalog (supported connectors) | `Services/Integrations` |
+| Integration catalog (supported connectors) | Router `/v1/integrations`, cached by `Services/Integrations` with an embedded offline fallback |
 | Connection/session management, tool discovery and calls | `Services/MCP` |
 | User-facing connect/bind/reauth flows and cards | `Services/MCPConnect` |
 | Durable connection + per-agent binding rows | `mcp_connections`, `agent_connections` (SQLite) |
@@ -18,7 +18,8 @@ tools reach the agent. The feature catalog is in [features](../reference/feature
 ## How a connection is established
 
 1. The user (or the agent via `connect_mcp`) starts a connect flow for a
-   connector from the embedded integration catalog.
+   connector from the cached router integration catalog. On a first launch or
+   when offline, the embedded fallback catalog is used instead.
 2. `MCPConnect` shows a connect card in chat (`mcp:connect:requested`) and runs
    the auth flow — OAuth for remote servers, local setup for stdio servers.
    Flows can require user approval and verify the expected account/email
@@ -49,7 +50,9 @@ skills and in the integrations UI for connections.
 
 ## Safety and cleanup
 
-- Tokens never leave the keyring; SQLite holds metadata only.
+- Tokens never leave the keyring; SQLite holds metadata only. The router gets
+  only public connector metadata and never receives OAuth tokens, bindings,
+  MCP calls, or chat content for this feature.
 - Access tiers are enforced in the chat/tool path before side effects.
 - Disconnect, reauth, and account purge paths remove the relevant keyring
   session secrets (`Services/MCP/tokens.go`).

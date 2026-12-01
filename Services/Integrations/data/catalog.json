@@ -3,7 +3,7 @@
     "id": "gmail",
     "name": "Gmail",
     "description": "Search and manage email",
-    "icon": "/gmail.png",
+    "icon": "/icons/gmail.png",
     "url": "https://gmailmcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -25,7 +25,7 @@
     "id": "google-calendar",
     "name": "Google Calendar",
     "description": "Manage calendar events",
-    "icon": "/icons/calendar.png",
+    "icon": "/icons/google-calendar.png",
     "url": "https://calendarmcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -46,7 +46,7 @@
     "id": "google-drive",
     "name": "Google Drive",
     "description": "Search and organize files",
-    "icon": "/icons/drive.png",
+    "icon": "/icons/google-drive.png",
     "url": "https://drivemcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -66,7 +66,7 @@
     "id": "google-docs",
     "name": "Google Docs",
     "description": "Read and edit docs",
-    "icon": "/icons/docs.png",
+    "icon": "/icons/google-docs.png",
     "url": "https://docsmcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -86,7 +86,7 @@
     "id": "google-sheets",
     "name": "Google Sheets",
     "description": "Read and update sheets",
-    "icon": "/icons/sheets.png",
+    "icon": "/icons/google-sheets.png",
     "url": "https://sheetsmcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -106,7 +106,7 @@
     "id": "google-tasks",
     "name": "Google Tasks",
     "description": "Manage tasks",
-    "icon": "/icons/tasks.png",
+    "icon": "/icons/google-tasks.png",
     "url": "https://tasksmcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -126,7 +126,7 @@
     "id": "cloudflare",
     "name": "Cloudflare",
     "description": "Docs and resources",
-    "icon": "/icons/cloudflare.svg",
+    "icon": "/icons/cloudflare.png",
     "url": "https://mcp.cloudflare.com/mcp",
     "oauth": {
       "mode": "dynamic",
@@ -145,7 +145,7 @@
     "id": "context7",
     "name": "Context7",
     "description": "Library docs and examples",
-    "icon": "/icons/context7.svg",
+    "icon": "/icons/context7.png",
     "url": "https://mcp.context7.com/mcp/oauth",
     "oauth": {
       "mode": "dynamic",
@@ -164,7 +164,7 @@
     "id": "google-slides",
     "name": "Google Slides",
     "description": "Read and summarize slides",
-    "icon": "/icons/google-slides.svg",
+    "icon": "/icons/google-slides.png",
     "url": "https://slidesmcp.googleapis.com/mcp/v1",
     "oauth": {
       "mode": "google",
@@ -248,7 +248,7 @@
     "id": "todoist",
     "name": "Todoist",
     "description": "Tasks and projects",
-    "icon": "/todoist.png",
+    "icon": "/icons/todoist.png",
     "url": "https://ai.todoist.net/mcp",
     "oauth": {
       "mode": "dynamic",
@@ -264,7 +264,7 @@
     "id": "atlassian",
     "name": "Atlassian",
     "description": "Jira and Confluence",
-    "icon": "/icons/atlassian.svg",
+    "icon": "/icons/atlassian.png",
     "url": "https://mcp.atlassian.com/v2/mcp",
     "oauth": {
       "mode": "dynamic",
@@ -287,7 +287,7 @@
     "id": "sentry",
     "name": "Sentry",
     "description": "Errors and app health",
-    "icon": "/icons/sentry.svg",
+    "icon": "/icons/sentry.png",
     "url": "https://mcp.sentry.dev/mcp",
     "oauth": {
       "mode": "dynamic",

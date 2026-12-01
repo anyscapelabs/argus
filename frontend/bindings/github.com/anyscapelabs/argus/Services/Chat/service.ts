@@ -49,11 +49,8 @@ export function ListRequests(agentID: string, limit: number): $CancellablePromis
 }
 
 /**
- * The desktop deliberately does not name a live model: the router resolves the configured
- * default (the JSON entry flagged `default`) and injects it into the setup frame
- * itself, so the app never has to know a model id. The account key rides in the
- * URL's query because a WebSocket client (the webview) cannot set custom headers
- * and the browser cannot read the OS keyring.
+ * The router chooses the live model. Webviews cannot set Authorization on the
+ * WebSocket upgrade, so a session signs a request for a single-use voice ticket.
  */
 export function LiveConfig(agentID: string): $CancellablePromise<Shared$0.LiveConfigResult> {
     return $Call.ByID(3819504154, agentID);

@@ -13,13 +13,11 @@ keyring. See the [storage reference](reference/storage.md).
 
 ## Where are secrets kept?
 
-In the OS keyring: the paired account key under the `argus` service, and MCP
-OAuth/session tokens per connection. The database and the frontend never receive
-raw secret values. See [security](concepts/security.md).
+In the OS keyring: the desktop session or legacy account key under the `argus` service, and MCP OAuth/session tokens per connection. See [security](concepts/security.md).
 
 ## What happens when I sign out or pair a different account?
 
-Sign-out removes the key, the cached entitlements snapshot, and the router
+Sign-out removes local account credentials, the cached entitlements snapshot, and the router
 override. Pairing a *different* account additionally wipes account-scoped local
 data (chats, memories, artifacts, attachments, schedules, permissions, MCP
 bindings, skills), deletes known attachment files and MCP keyring secrets, and
@@ -92,6 +90,6 @@ avoid rules, and learned tool lessons — they shape future behavior. See
 ## How do I change the gateway the app talks to?
 
 Build-time `VITE_ANYSCAPE_GATEWAY_URL` only sets the pairing origin baked into
-the frontend. At runtime, model traffic follows the gateway the key paired
-against (persisted as a provider base URL override). See the
+the frontend. At runtime, model traffic follows the gateway used at sign-in
+(persisted as a provider base URL override). See the
 [configuration reference](reference/configuration.md).

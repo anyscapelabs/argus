@@ -31,9 +31,7 @@ func (s *Service) GetChat(agentID string, beforeSeq, limit int) Shared.GetChatRe
 	if err != nil {
 		return Shared.GetChatResult{Error: Shared.NewError(Shared.CodeStorage, err.Error())}
 	}
-	// The cursor: the smallest seq on the page (the list is ascending), stepped
-	// down by one so the next page is strictly older. A short page means the
-	// walk reached the conversation's first message and there is nothing older.
+	// A short page means the walk reached the conversation's first message.
 	var nextBeforeSeq int
 	if len(msgs) == limit && len(msgs) > 0 {
 		// The query already uses seq < beforeSeq; subtracting here skipped one
@@ -50,7 +48,7 @@ func (s *Service) GetChat(agentID string, beforeSeq, limit int) Shared.GetChatRe
 		// which the frontend renders as a collapsible transcript card. A
 		// settled question card rides the same way.
 		if m.Kind != "" && m.Kind != "voice" && m.Kind != Storage.MessageKindFileWrite &&
-			m.Kind != Storage.MessageKindAskUser {
+			m.Kind != Storage.MessageKindAskUser && m.Kind != Storage.MessageKindResponsibilityNotice {
 			continue
 		}
 		if m.Kind == Storage.MessageKindFileWrite {

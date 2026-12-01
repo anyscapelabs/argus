@@ -22,6 +22,7 @@ type Core struct {
 
 	emit       func(string, any)
 	listeners  []func(string, any)
+	listenerMu sync.RWMutex
 	PickerHook func(providerID string, options PickerOptions) PickerResult
 	liveMu     sync.Mutex
 	live       map[string]*liveEntry
@@ -41,6 +42,8 @@ func (c *Core) Notifier(fn func(string, any)) {
 // schedule changes) without an import cycle, since the emitter cannot import
 // the listener back.
 func (c *Core) OnEvent(fn func(string, any)) {
+	c.listenerMu.Lock()
+	defer c.listenerMu.Unlock()
 	c.listeners = append(c.listeners, fn)
 }
 
@@ -48,7 +51,10 @@ func (c *Core) EmitEvent(name string, data any) {
 	if c.emit != nil {
 		c.emit(name, data)
 	}
-	for _, fn := range c.listeners {
+	c.listenerMu.RLock()
+	listeners := append([]func(string, any){}, c.listeners...)
+	c.listenerMu.RUnlock()
+	for _, fn := range listeners {
 		fn(name, data)
 	}
 }

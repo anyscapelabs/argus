@@ -19,6 +19,8 @@ release: "1"
 contents:
   - src: "./bin/argus"
     dst: "/usr/local/bin/argus-agent"
+  - src: "./bin/argus-code"
+    dst: "/usr/local/bin/argus-code"
   - src: "./build/appicon.png"
     dst: "/usr/share/icons/hicolor/128x128/apps/argus-agent.png"
   - src: "./build/linux/argus.desktop"

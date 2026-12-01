@@ -25,5 +25,14 @@
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
             <string>© 2026, Anyscape Labs PLC</string>
+        <key>CFBundleURLTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleURLName</key>
+                <string>com.anyscapelabs.argus</string>
+                <key>CFBundleURLSchemes</key>
+                <array><string>argus</string></array>
+            </dict>
+        </array>
     </dict>
 </plist>

@@ -9,32 +9,30 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as Shared$0 from "../Shared/models.js";
 
+export function BeginSignIn(serverURL: string): $CancellablePromise<Shared$0.DesktopSignIn> {
+    return $Call.ByID(2533180790, serverURL);
+}
+
+export function CancelSignIn(): $CancellablePromise<void> {
+    return $Call.ByID(3456379363);
+}
+
+export function CheckSignIn(): $CancellablePromise<Shared$0.SignInPoll> {
+    return $Call.ByID(1268539155);
+}
+
 export function DeleteKey(): $CancellablePromise<Shared$0.SaveAccountKeyResult> {
     return $Call.ByID(2734892039);
 }
 
-/**
- * Entitlements verifies the stored key against the argus-router API and
- * returns the identity + plan the agent may use. A revoked or malformed key
- * surfaces as a typed error so the shell can route the operator back to
- * pairing.
- */
 export function Entitlements(serverURL: string): $CancellablePromise<Shared$0.EntitlementsView> {
     return $Call.ByID(1958345771, serverURL);
 }
 
-/**
- * GetKeyStatus lets the shell decide which screen to show without touching
- * the secret value itself.
- */
 export function GetKeyStatus(): $CancellablePromise<Shared$0.KeyStatusResult> {
     return $Call.ByID(49026614);
 }
 
-/**
- * SaveKey stores the pasted account key in the OS keyring. The key is never
- * echoed back by any binding — GetKeyStatus reports presence only.
- */
 export function SaveKey(key: string): $CancellablePromise<Shared$0.SaveAccountKeyResult> {
     return $Call.ByID(264506589, key);
 }

@@ -6,9 +6,13 @@ import (
 )
 
 func (s *Service) computeCost(usage Protocol.Usage, modelRef string) *float64 {
+	return computeCostFromPrice(usage, s.modelPrice(modelRef))
+}
+
+func (s *Service) modelPrice(modelRef string) *Models.Cost {
 	cat := s.Core.Store.Get()
 	if m, ok := cat.Get(modelRef); ok && m.Cost != nil {
-		return computeCostFromPrice(usage, m.Cost)
+		return m.Cost
 	}
 	rows, err := s.Core.DB.ListAllCustomModels()
 	if err == nil {
@@ -19,7 +23,7 @@ func (s *Service) computeCost(usage Protocol.Usage, modelRef string) *float64 {
 					cost.Input = &cm.PriceInput
 					cost.Output = &cm.PriceOutput
 				}
-				return computeCostFromPrice(usage, cost)
+				return cost
 			}
 		}
 	}

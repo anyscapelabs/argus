@@ -275,7 +275,7 @@ func runConnectMCPTool(
 	}
 	switch s.MCPConnect.Register(
 		agentID, agentName, strings.TrimSpace(input.ServerID), strings.TrimSpace(input.Label),
-		strings.TrimSpace(input.ExpectedEmail), strings.TrimSpace(input.ConnectionID), strings.TrimSpace(input.AccessLevel),
+		strings.TrimSpace(input.ExpectedEmail), strings.TrimSpace(input.ConnectionID), strings.TrimSpace(input.AccessLevel), "chat",
 	) {
 	case "shown":
 		return result("A connection card is on screen. The user must press Connect and finish sign-in in their browser. Do not say it is connected; stop and wait — the app gives you a new turn when it settles.", false)
@@ -316,7 +316,11 @@ func ExecuteAgentMCPTool(ctx context.Context, db *sql.DB, mgr *MCP.Manager, agen
 	if remote == nil {
 		return "", fmt.Errorf("integration tool %q is no longer published by this account", projectedName)
 	}
-	if err := checkAccessTier(target.AccessLevel, *remote); err != nil {
+	if err := checkAccessTier(clampAccessTier(ctx, target.AccessLevel), *remote); err != nil {
+		return "", err
+	}
+	if Shared.AccessTierCap(ctx) != "" && !remote.ReadOnly && !strings.Contains(strings.ToLower(remote.Name), "draft") {
+		err := fmt.Errorf("silent runs can only read or create drafts")
 		return "", err
 	}
 	res, err := client.CallTool(ctx, target.ToolName, rawArgs)
@@ -341,4 +345,24 @@ func isMCPAuthError(err error) bool {
 	text := strings.ToLower(err.Error())
 	return strings.Contains(text, "invalid_grant") || strings.Contains(text, "unauthorized") ||
 		strings.Contains(text, "401") || strings.Contains(text, "token expired")
+}
+
+func NeedsReconnect(err error) bool {
+	return err != nil && (isMCPAuthError(err) || strings.Contains(err.Error(), "requires reconnection") || strings.Contains(err.Error(), "not connected to integration"))
+}
+
+// clampAccessTier applies a run-level cap (e.g. silent responsibility runs
+// run MCP tools at most at draft tier, even on full-access connections).
+func clampAccessTier(ctx context.Context, tier string) string {
+	cap := Shared.AccessTierCap(ctx)
+	if cap == "" {
+		return tier
+	}
+	if cap == "read" {
+		return "read"
+	}
+	if cap == "draft" && tier == "full" {
+		return "draft"
+	}
+	return tier
 }

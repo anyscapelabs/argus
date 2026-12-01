@@ -31,6 +31,10 @@ const (
 	// EmailSendTool guards sending email on the user's behalf: a draft is
 	// reversible, a sent message is not.
 	EmailSendTool = "email_send"
+	// CodeDelegateTool gates a bundled Argus Code run. It is intentionally a
+	// separate grant from terminal access: approving a coding task must not
+	// authorize arbitrary shell commands from the main agent.
+	CodeDelegateTool = "delegate_code"
 )
 
 const (
@@ -39,7 +43,7 @@ const (
 	PolicyInherit = "inherit"
 )
 
-var policyTools = []string{TerminalTool, FileAccessTool, BrowserTool, SkillInstallTool, BrowserUseTool, EmailSendTool}
+var policyTools = []string{TerminalTool, FileAccessTool, BrowserTool, SkillInstallTool, BrowserUseTool, EmailSendTool, CodeDelegateTool}
 
 // BrowserHostTool scopes a browsing grant to one site. "Always allow" then means
 // "on this site", which is what a user means when they click it on a card, and it
@@ -85,6 +89,8 @@ func DeferralNoticeText(tool, command string) string {
 		family = "an email send"
 	case tool == SkillInstallTool:
 		family = "installing an agent skill"
+	case tool == CodeDelegateTool:
+		family = "a coding-agent handoff"
 	case IsBrowserGrant(tool):
 		family = "a browser action"
 		if host := strings.TrimPrefix(tool, BrowserTool+":"); host != tool {
@@ -361,6 +367,9 @@ func Request(ctx context.Context, svc *Service, agentID, agentName, tool, comman
 	// replying is what lets the agent ask permission and finish the work. The
 	// routine must not fail silently, and it must not look like a user refusal.
 	if Shared.IsUnattended(ctx) {
+		if Shared.DeferToRun(ctx, tool) {
+			return Deferred, nil
+		} // the responsibility owns the blocked card
 		if nid, uerr := uuid.NewV7(); uerr == nil {
 			if serr := svc.Core.DB.InsertPermissionNotice(Storage.PermissionNotice{
 				ID:        nid.String(),

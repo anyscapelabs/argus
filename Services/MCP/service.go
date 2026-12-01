@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/anyscapelabs/argus/Keyring"
 	"github.com/anyscapelabs/argus/Services/Integrations"
 	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
@@ -22,6 +23,9 @@ import (
 // Service exposes MCP management to the frontend.
 type Service struct {
 	Core *Shared.Core
+	// Catalog is shared with MCPConnect and is refreshed in place by the
+	// integrations service. Existing sessions keep their persisted server IDs.
+	Catalog *Integrations.Catalog
 
 	mu      sync.RWMutex
 	manager *Manager
@@ -33,12 +37,110 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.manager = New()
-	if cat, err := Integrations.Default(); err == nil {
+	if s.Catalog != nil {
+		s.catalog = s.Catalog
+	} else if cat, err := Integrations.Default(); err == nil {
 		s.catalog = cat
-		go s.restoreRemoteSessions(cat)
+	}
+	s.attachComposio(ctx)
+	if s.Core != nil {
+		s.Core.OnEvent(func(name string, _ any) {
+			if name == Shared.EventAccountAuthenticated {
+				s.refreshComposio()
+			}
+		})
+	}
+	if s.catalog != nil {
+		go s.restoreRemoteSessions(s.catalog)
 	}
 	go s.restoreCustomServers()
 	return nil
+}
+
+// refreshComposio rebinds the router-backed tool source after sign-in. Until a
+// session exists, attachComposio has no credential to work with.
+func (s *Service) refreshComposio() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.attachComposio(context.Background())
+}
+
+// attachComposio registers the router-backed tool source and binds it to every
+// agent with full access, so Composio's managed OAuth replaces the unverified
+// provider apps that users previously had to approve themselves.
+func (s *Service) attachComposio(ctx context.Context) {
+	if s.Core == nil || s.manager == nil {
+		return
+	}
+	if err := s.Core.Bootstrap(ctx); err != nil || s.Core.DB == nil || s.Core.Store == nil {
+		return
+	}
+	provider, ok := s.Core.Store.Get().Provider(Shared.RouterProviderID)
+	if !ok {
+		return
+	}
+	base := strings.TrimRight(provider.BaseURL, "/")
+	if cfg, found, _ := s.Core.DB.GetProviderConfig(Shared.RouterProviderID); found && strings.TrimSpace(cfg.BaseURLOverride) != "" {
+		base = strings.TrimRight(cfg.BaseURLOverride, "/")
+	}
+	base = strings.TrimSuffix(base, "/v1")
+	key, err := Keyring.GetFor(Shared.RouterProviderID)
+	if err != nil || key == "" || base == "" {
+		return
+	}
+	s.revokeLocalConnections()
+	cacheDir, _ := Shared.CacheDir()
+	s.manager.RegisterComposio(NewComposio(base, key, cacheDir))
+
+	db := s.Core.DB.SQL()
+	_, found, err := Storage.GetMCPConnection(db, ComposioConnectionID)
+	if err == nil && !found {
+		err = Storage.CreateMCPConnection(db, Storage.MCPConnection{
+			ID: ComposioConnectionID, ServerID: ComposioServerID,
+			Label: "Composio", Status: "connected",
+		})
+	}
+	if err != nil {
+		return
+	}
+	agents, _ := Storage.ListAllAgentIDs(db)
+	for _, agentID := range agents {
+		bound, _ := Storage.ListAgentConnectionsForAgent(db, agentID)
+		exists := false
+		for _, connection := range bound {
+			if connection.ConnectionID == ComposioConnectionID {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			_ = Storage.UpsertAgentConnection(db, agentID, ComposioConnectionID, "full")
+		}
+	}
+}
+
+// revokeLocalConnections drops the old OAuth connections once, after the router
+// has taken over tool execution. Their tokens are no longer used and would
+// otherwise keep showing up as connected in the integrations page.
+func (s *Service) revokeLocalConnections() {
+	const marker = "composio_local_connectors_revoked"
+	if value, found, err := s.Core.DB.GetAppSetting(marker); err == nil && found && value == "true" {
+		return
+	}
+	db := s.Core.DB.SQL()
+	connections, err := Storage.ListMCPConnections(db)
+	if err != nil {
+		return
+	}
+	for _, conn := range connections {
+		if conn.ID == ComposioConnectionID {
+			continue
+		}
+		_, _ = db.Exec(`DELETE FROM agent_connections WHERE connection_id = ?`, conn.ID)
+		_ = DeleteSessionToken(conn.ServerID, conn.ID)
+		_ = Storage.DeleteMCPConnection(db, conn.ID)
+	}
+	_ = s.Core.DB.SetAppSetting(marker, "true")
 }
 
 // restoreRemoteSessions brings back integrations that were signed in on an
@@ -78,6 +180,14 @@ func (s *Service) ServiceShutdown() error {
 		s.manager.Disconnect()
 	}
 	return nil
+}
+
+func (s *Service) Composio() *Composio {
+	m := s.Manager()
+	if m == nil {
+		return nil
+	}
+	return m.Composio()
 }
 
 // Manager returns the underlying manager.

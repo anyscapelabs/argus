@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react'
+import { useRef, useState, useCallback, useEffect } from 'react'
 import { LuPlus } from 'react-icons/lu'
 import { FaArrowUp } from 'react-icons/fa'
 import { FiSquare, FiX } from 'react-icons/fi'
@@ -22,6 +22,8 @@ function previewUrl(file: File): string {
 }
 
 type ChatInputProps = {
+  initialFile?: File
+  onFileLoaded?: () => void
   agentID?: string
   onSend?: (text: string, attachments: PendingAttachment[]) => void
   busy?: boolean
@@ -31,12 +33,13 @@ type ChatInputProps = {
   onStop?: () => void
 }
 
-export default function ChatInput({ agentID = 'default', onSend, busy = false, onStartVoice, voiceActive = false, runActive = false, onStop }: ChatInputProps) {
+export default function ChatInput({ initialFile, onFileLoaded, agentID = 'default', onSend, busy = false, onStartVoice, voiceActive = false, runActive = false, onStop }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [text, setText] = useState('')
-  const [files, setFiles] = useState<File[]>([])
+  const [files, setFiles] = useState<File[]>(() => initialFile ? [initialFile] : [])
+  useEffect(() => { if (initialFile) onFileLoaded?.() }, [initialFile, onFileLoaded])
   const [attachError, setAttachError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
 
@@ -136,7 +139,7 @@ export default function ChatInput({ agentID = 'default', onSend, busy = false, o
   }
 
   return (
-    <div className="mx-auto mb-2 flex w-full max-w-3xl flex-col gap-1">
+    <div className="mx-auto mb-2 flex w-full max-w-4xl flex-col gap-1">
       {files.length > 0 && (
         <div className="flex flex-wrap gap-2 px-2">
           {files.map((f, i) => (

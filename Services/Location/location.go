@@ -115,7 +115,7 @@ func (c *Client) Current(ctx context.Context, db *Storage.DB) Info {
 	}
 
 	loc, err := time.LoadLocation(strings.TrimSpace(info.Timezone))
-	if err != nil || loc == nil {
+	if info.Timezone == "" || err != nil || loc == nil {
 		loc = time.Local
 	}
 	info.Timezone = loc.String()

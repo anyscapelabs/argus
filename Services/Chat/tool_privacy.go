@@ -51,7 +51,7 @@ func redactArguments(name, input string) string {
 			return input
 		}
 		return string(raw)
-	case "write_artifact":
+	case "write_artifact", "save_artifact":
 		field = "body"
 	case "create_slides":
 		field = "slides"

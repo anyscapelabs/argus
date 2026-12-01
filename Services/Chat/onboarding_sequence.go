@@ -160,12 +160,13 @@ func (s *Service) runOnboardingSequence(agentID string) {
 		case onboardingStepConnect:
 			s.appendOnboardingText(agentID, "You're all set. Let's connect Gmail so I can help with your email.")
 			if s.MCPConnect != nil {
-				s.MCPConnect.Register(agentID, s.onboardingName(agentID), "gmail", "", "", "", "draft")
+				s.MCPConnect.Register(agentID, s.onboardingName(agentID), "gmail", "", "", "", "draft", "chat")
 			}
 			if err := s.setOnboardingStep(onboardingStepDone); err != nil {
 				return
 			}
 			_ = s.Core.DB.SetAppSetting(firstRunSettingKey, firstRunStateDone)
+			s.appendOnboardingText(agentID, "I'll check in here at 8:00 on weekdays when something needs your attention. You can change the time in Settings.")
 			return
 
 		default:

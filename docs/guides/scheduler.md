@@ -2,6 +2,8 @@
 
 How durable routines and reminders work in Argus. Implementation lives in
 `Services/Scheduler` with storage in `Storage/scheduled_tasks.go`.
+For a goal with success criteria and evidence across runs, see
+[Responsibilities](responsibilities.md).
 
 ## The model
 
@@ -25,7 +27,7 @@ or offline periods.
    or missed tasks, and applies coalescing and backoff rules.
 3. A due task fires as an **unattended scheduled wake** sent into chat. The
    resulting turn is a `scheduled` message kind with its own run context.
-4. The run is recorded in `scheduled_runs`; outcomes emit events/notifications.
+4. The run is recorded in `scheduled_runs`; outcomes emit events. A successfully committed assistant reply is delivered to `Services/Notifications`, which reads the persisted message and agent name. The scheduler itself has no separate notification sink.
 
 ## Unattended execution constraints
 

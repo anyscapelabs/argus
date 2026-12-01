@@ -95,6 +95,7 @@ func restrictedDraftAction(name string) bool {
 		"send": true, "reply": true, "publish": true, "post": true, "submit": true,
 		"delete": true, "remove": true, "trash": true, "destroy": true, "archive": true,
 		"purge": true, "revoke": true, "cancel": true, "move": true, "spam": true,
+		"pay": true, "invite": true, "charge": true, "purchase": true, "transfer": true, "execute": true,
 	}
 	for _, word := range strings.Fields(words.String()) {
 		if blocked[word] {

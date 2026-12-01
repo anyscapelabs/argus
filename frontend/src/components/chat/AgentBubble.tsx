@@ -10,7 +10,7 @@ import { linkify, linkLabel } from '../../lib/linkify'
 import { mentionHandle, mentionify, MENTION_SCHEME } from '../../lib/mentions'
 import { useAgents } from '../../domains/models/hooks'
 import MentionChip from './MentionChip'
-import { ReactionBadge, ReactionPicker } from './ReactionPicker'
+import { ReactionCloud, ReactionPicker } from './ReactionPicker'
 
 type AgentBubbleProps = {
   content?: string
@@ -80,22 +80,20 @@ function AgentBubble({
     </div>
   ) : null
 
-  const reactionBadge = <ReactionBadge reaction={reaction} />
-
   if (failed && !text.trim()) {
     return (
-      <div className={`group flex w-fit max-w-[85%] items-center gap-2 ${className}`}>
-        <div className="relative w-fit max-w-full rounded-xl border border-danger/40 bg-secondary px-2 py-1 text-sm text-danger">
+      <div className={`group relative flex w-fit max-w-[85%] items-center gap-2 ${className}`}>
+        <div className="w-fit max-w-full rounded-xl border border-danger/40 bg-secondary px-2 py-1 text-sm text-danger">
           {error ? <Markdown>{error}</Markdown> : 'The model call failed'}
-          {reactionBadge}
         </div>
+        <ReactionCloud reaction={reaction} side="right" />
         {actions}
       </div>
     )
   }
   const wide = hasMarkdownTable(text)
   return (
-    <div className={`group flex w-fit max-w-[85%] items-center gap-2 ${className}`}>
+    <div className={`group relative flex w-fit max-w-[85%] items-center gap-2 ${className}`}>
       <div className={`markdown relative ${wide ? 'w-full min-w-0' : 'w-fit max-w-full'} select-text break-words rounded-xl border border-primary bg-secondary px-3 py-2 text-sm`}>
         <Markdown
           remarkPlugins={[remarkGfm]}
@@ -136,8 +134,8 @@ function AgentBubble({
             <Markdown>{error}</Markdown>
           </div>
         )}
-        {reactionBadge}
       </div>
+      <ReactionCloud reaction={reaction} side="right" />
       {actions}
     </div>
   )

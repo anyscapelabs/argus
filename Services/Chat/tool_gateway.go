@@ -14,6 +14,7 @@ import (
 func gatewayToolDefs() []Protocol.ToolDef {
 	return []Protocol.ToolDef{
 		conversationReadToolDef,
+		reactToMessageToolDef,
 		webSearchToolDef,
 		liveSearchToolsDef,
 		liveInvokeToolDef,

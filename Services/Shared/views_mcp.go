@@ -14,6 +14,7 @@ type MCPConnectRequestView struct {
 	Label         string `json:"label,omitempty"`
 	ExpectedEmail string `json:"expected_email,omitempty"`
 	AccessLevel   string `json:"access_level,omitempty"`
+	Source        string `json:"source,omitempty"`
 	// State carries the card's last known state so a restored card shows what
 	// it did before the remount: without it a connected integration would come
 	// back offering Connect again. Empty means still waiting on the user.

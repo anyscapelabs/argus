@@ -2,6 +2,7 @@ import { memo } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Block, BlockType } from '../../../bindings/github.com/anyscapelabs/argus/Protocol/models'
+import { ReactionCloud } from './ReactionPicker'
 
 type UserBubbleProps = {
   content?: string
@@ -9,6 +10,7 @@ type UserBubbleProps = {
   blocks?: Block[] | null
   align?: 'left' | 'right'
   className?: string
+  reaction?: string | null
 }
 
 const imageType = 'image' as BlockType
@@ -32,6 +34,7 @@ function UserBubble({
   blocks,
   align = 'right',
   className = '',
+  reaction = null,
 }: UserBubbleProps) {
   const raw = content ?? children ?? ''
   const images = (blocks ?? []).filter((b) => b.type === imageType && b.image?.data)
@@ -45,40 +48,45 @@ function UserBubble({
   const text = markerAt === -1 ? raw : raw.slice(0, markerAt).trim()
   return (
     <div
-      className={`${align === 'left' ? 'mr-auto' : 'ml-auto'} flex w-fit max-w-[min(36rem,100%)] select-text flex-col gap-2 break-words rounded-xl border border-accent-secondary bg-accent-secondary px-2 py-1 text-sm font-medium text-accent-foreground ${className}`}
+      className={`flex w-fit max-w-[min(36rem,100%)] items-center gap-2 ${
+        align === 'left' ? 'mr-auto flex-row' : 'ml-auto flex-row-reverse'
+      } ${className}`}
     >
-      {images.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {images.map((b, i) => (
-            <img
-              key={i}
-              src={`data:${b.image?.media_type ?? 'image/png'};base64,${b.image?.data}`}
-              alt="Attached image"
-              className="max-h-40 max-w-56 rounded object-contain"
-            />
-          ))}
-        </div>
-      )}
-      {files.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {files.map((name, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-2 rounded-lg border border-secondary bg-secondary px-2 py-1 text-xs text-primary"
-            >
-              <span className="rounded bg-primary px-1 py-0.5 text-[10px] font-semibold uppercase text-primary">
-                {name.split('.').pop() || 'file'}
-              </span>
-              <span className="max-w-32 truncate">{name}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {text && (
-        <div className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
-        </div>
-      )}
+      <div className="flex max-w-full select-text flex-col gap-2 break-words rounded-xl border border-accent-secondary bg-accent-secondary px-2 py-1 text-sm font-medium text-accent-foreground">
+        {images.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {images.map((b, i) => (
+              <img
+                key={i}
+                src={`data:${b.image?.media_type ?? 'image/png'};base64,${b.image?.data}`}
+                alt="Attached image"
+                className="max-h-40 max-w-56 rounded object-contain"
+              />
+            ))}
+          </div>
+        )}
+        {files.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {files.map((name, i) => (
+              <div
+                key={i}
+                className="flex items-center gap-2 rounded-lg border border-secondary bg-secondary px-2 py-1 text-xs text-primary"
+              >
+                <span className="rounded bg-primary px-1 py-0.5 text-[10px] font-semibold uppercase text-primary">
+                  {name.split('.').pop() || 'file'}
+                </span>
+                <span className="max-w-32 truncate">{name}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {text && (
+          <div className="markdown">
+            <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+          </div>
+        )}
+      </div>
+      <ReactionCloud reaction={reaction} side={align === 'left' ? 'right' : 'left'} />
     </div>
   )
 }

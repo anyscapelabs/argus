@@ -19,9 +19,20 @@ import (
 
 const requestTTL = 10 * time.Minute
 
+// composioToolkit resolves the slug Composio expects. The catalog id is the
+// slug; the view label is a human name ("Google Calendar" vs "googlecalendar")
+// and would make the link endpoint answer 404/502.
+func composioToolkit(item Integrations.Item, label string) string {
+	if id := strings.TrimSpace(item.ID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(label)
+}
+
 type request struct {
 	view   Shared.MCPConnectRequestView
-	mode   string // new | bind | reauth
+	mode   string // new | bind | reauth | connect
+	source string // chat | page
 	cancel context.CancelFunc
 	expire *time.Timer
 }
@@ -76,6 +87,7 @@ func (s *Service) emit(r *request, state, msg string) {
 		"created_at":     r.view.CreatedAt,
 		"state":          state,
 		"error":          msg,
+		"source":         r.source,
 		"tool_count":     toolCount,
 	})
 }
@@ -115,6 +127,19 @@ func (s *Service) PromptBlock(withTools bool) string {
 	for _, t := range s.MCP.ListTools() {
 		tools[t.ServerID]++
 	}
+	// Composio connections are per-app rows in SQLite but a single tool source
+	// in the manager, so the manager's server ids alone cannot tell the prompt
+	// which app just became live.
+	connected := map[string]bool{}
+	if db := s.sqlDB(); db != nil {
+		if conns, err := Storage.ListMCPConnections(db); err == nil {
+			for _, c := range conns {
+				if c.Status == "connected" {
+					connected[c.ServerID] = true
+				}
+			}
+		}
+	}
 	var live, idle []string
 	for _, it := range cat.Items() {
 		if it.URL == "" {
@@ -123,7 +148,7 @@ func (s *Service) PromptBlock(withTools bool) string {
 		switch {
 		case tools[it.ID] > 0:
 			live = append(live, fmt.Sprintf("- %s (id %s): connected, %d tools", it.Name, it.ID, tools[it.ID]))
-		case s.MCP.Manager() != nil && s.MCP.Manager().IsConnected(it.ID):
+		case connected[it.ID] || (s.MCP.Manager() != nil && s.MCP.Manager().IsConnected(it.ID)):
 			// Signed in but published no tools: still a session, not a prompt.
 			live = append(live, fmt.Sprintf("- %s (id %s): connected", it.Name, it.ID))
 		default:
@@ -166,7 +191,7 @@ func toolPrefix(serverID string) string {
 // Register returns shown | pending | connected | duplicate | unknown. A
 // connection id requests access to an existing account; without one, a fresh
 // account is authenticated and then bound to the requesting agent.
-func (s *Service) Register(agentID, agentName, serverID, label, expectedEmail, connectionID, accessLevel string) string {
+func (s *Service) Register(agentID, agentName, serverID, label, expectedEmail, connectionID, accessLevel, source string) string {
 	cat := s.catalog()
 	if cat == nil {
 		return "unknown"
@@ -227,7 +252,8 @@ func (s *Service) Register(agentID, agentName, serverID, label, expectedEmail, c
 	}
 	id, _ := uuid.NewV7()
 	r := &request{
-		mode: mode,
+		mode:   mode,
+		source: source,
 		view: Shared.MCPConnectRequestView{
 			RequestID:     id.String(),
 			AgentID:       agentID,
@@ -240,6 +266,7 @@ func (s *Service) Register(agentID, agentName, serverID, label, expectedEmail, c
 			Label:         label,
 			ExpectedEmail: expectedEmail,
 			AccessLevel:   accessLevel,
+			Source:        source,
 			// The instant the card joins the conversation. The frontend weaves it
 			// into the transcript here, so it stays at the point the agent asked
 			// for the sign-in rather than following newer messages to the bottom.
@@ -310,6 +337,17 @@ func (s *Service) runConnect(ctx context.Context, r *request) {
 		return
 	}
 	var err error
+	if cat := s.catalog(); cat != nil {
+		if item, ok := cat.Get(r.view.ServerID); ok && item.OAuth.Mode == "composio" {
+			if err := s.connectComposio(ctx, r, item); err == nil {
+				s.Core.EmitEvent(Shared.EventIntegrationsChanged, nil)
+				s.finish(r.view.RequestID, "connected", "")
+			} else {
+				s.retryable(r, err.Error())
+			}
+			return
+		}
+	}
 	if r.mode == "reauth" {
 		err = s.MCP.ReconnectRemoteConnection(ctx, r.view.ServerID, r.view.ConnectionID, r.view.ExpectedEmail)
 	} else {
@@ -336,6 +374,63 @@ func (s *Service) runConnect(ctx context.Context, r *request) {
 		_ = MCP.DeleteSessionToken(r.view.ServerID, r.view.ConnectionID)
 		s.markReauthNeeded(r)
 		s.retryable(r, err.Error())
+	}
+}
+
+func (s *Service) connectComposio(ctx context.Context, r *request, item Integrations.Item) error {
+	composio := s.MCP.Composio()
+	if composio == nil {
+		return fmt.Errorf("Composio is not configured")
+	}
+	toolkit := composioToolkit(item, r.view.Label)
+	link, err := composio.ConnectLink(ctx, toolkit)
+	if err != nil {
+		return err
+	}
+	if err := MCP.OpenBrowser(link); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	deadline := time.After(3 * time.Minute)
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline:
+			return fmt.Errorf("Composio connection was not completed in time; try again")
+		case <-ticker.C:
+			connected, err := composio.Connected(ctx, toolkit)
+			if err != nil {
+				return err
+			}
+			if !connected {
+				continue
+			}
+			// A newly linked toolkit changes Composio's tool list. Drop the
+			// cached catalog and warm it now so the very next search_tools call
+			// can see the new tools without waiting for the 24h disk cache.
+			composio.InvalidateTools()
+			_ = composio.Tools(ctx)
+			db := s.sqlDB()
+			_, found, err := Storage.GetMCPConnection(db, r.view.ConnectionID)
+			if err != nil {
+				return err
+			}
+			if !found {
+				err = Storage.CreateMCPConnection(db, Storage.MCPConnection{
+					ID: r.view.ConnectionID, ServerID: item.ID,
+					Label: r.view.Label, Status: "connected",
+				})
+				if err != nil {
+					return err
+				}
+			}
+			if r.source == "page" {
+				return nil
+			}
+			return Storage.UpsertAgentConnection(db, r.view.AgentID, r.view.ConnectionID, r.view.AccessLevel)
+		}
 	}
 }
 
@@ -428,6 +523,9 @@ func (s *Service) finishConnection(r *request, ctx context.Context) error {
 		return err
 	}
 	r.view.Label = label
+	if r.source == "page" {
+		return nil
+	}
 	return Storage.UpsertAgentConnection(db, r.view.AgentID, r.view.ConnectionID, r.view.AccessLevel)
 }
 
@@ -496,6 +594,9 @@ func (s *Service) finish(id, state, msg string) {
 // run ten minutes after someone walked away is worse than the agent learning
 // "not connected" from the next integrations block.
 func (s *Service) steer(v Shared.MCPConnectRequestView, state string) {
+	if state == "connected" && s.Core != nil {
+		s.Core.EmitEvent(Shared.EventMCPConnected, map[string]string{"id": v.RequestID, "agent_id": v.AgentID, "connection_id": v.ConnectionID, "server_id": v.ServerID})
+	}
 	if s.OnSettled == nil || v.AgentID == "" {
 		return
 	}
@@ -598,8 +699,12 @@ func (s *Service) settledFromStore(agentID string) (Shared.MCPConnectRequestView
 	}
 	var connection Storage.AgentConnection
 	for _, candidate := range connections {
-		if candidate.ServerID == n.Tool && candidate.Status == "connected" &&
-			s.MCP.HasStoredConnectionSession(candidate.ServerID, candidate.ConnectionID) {
+		if candidate.ServerID != n.Tool || candidate.Status != "connected" {
+			continue
+		}
+		// Composio keeps no local OAuth session, so its binding is already the
+		// authoritative connected state; other servers need a live token.
+		if it.OAuth.Mode == "composio" || s.MCP.HasStoredConnectionSession(candidate.ServerID, candidate.ConnectionID) {
 			connection = candidate
 			break
 		}

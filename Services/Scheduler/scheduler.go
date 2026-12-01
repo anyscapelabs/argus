@@ -11,10 +11,8 @@ package Scheduler
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +21,7 @@ import (
 
 	servicechat "github.com/anyscapelabs/argus/Services/Chat"
 	"github.com/anyscapelabs/argus/Services/Scheduler/spec"
+	"github.com/anyscapelabs/argus/Services/Scheduler/wake"
 	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
 	"github.com/google/uuid"
@@ -35,13 +34,6 @@ type chatRunner interface {
 	OnRunFinished(fn func(servicechat.RunOutcome))
 }
 
-// Notifier is the notification sink; main.go passes Wails'
-// notifications.NotificationService, but the engine only ever calls Notify.
-type Notifier interface {
-	Authorize() error
-	Notify(id, title, body string)
-}
-
 type pendingRun struct {
 	taskID  string
 	runID   string
@@ -50,45 +42,23 @@ type pendingRun struct {
 }
 
 type Service struct {
-	Core     *Shared.Core
-	Chat     chatRunner
-	Notifier Notifier
+	Core *Shared.Core
+	Chat chatRunner
 
-	mu         sync.Mutex
-	pending    map[string]pendingRun    // chat run id -> the schedule that fired it
-	failures   map[string]*failureState // task id -> send failures, for backoff
-	lastBusyAt time.Time                // when an agent-busy retry was last seen
-	wake       chan struct{}            // nudges the loop out of its timer early
-	ctx        context.Context
-	cancel     context.CancelFunc
-	onlineMu   sync.Mutex
-	onlineAt   time.Time
-	onlineOK   bool
-}
-
-// failureState counts consecutive send failures for one task. A reminder
-// that could not start stays due — the user still owes that work — so the
-// counter is what keeps a broken provider from being retried every sweep.
-type failureState struct {
-	count int
-	until time.Time
+	mu           sync.Mutex
+	pending      map[string]pendingRun // chat run id -> the schedule that fired it
+	failures     wake.FailureTracker
+	lastBusyAt   time.Time // when an agent-busy retry was last seen
+	wake         *wake.Poke
+	ctx          context.Context
+	cancel       context.CancelFunc
+	connectivity *wake.Online
 }
 
 const (
-	maxSleep     = 60 * time.Second // the DB is truth; a long timer is never trusted
-	offlineRetry = 30 * time.Second // re-probe interval while there is no network
-	probeTimeout = 2 * time.Second
-	onlineCache  = 20 * time.Second
+	maxSleep     = wake.MaxSleep     // the DB is truth; a long timer is never trusted
+	offlineRetry = wake.OfflineRetry // re-probe interval while there is no network
 )
-
-// failureBackoff widens with consecutive failures: 30s, 2m, 10m, then every
-// half hour. Retrying is right, spinning is not.
-var failureBackoff = []time.Duration{
-	30 * time.Second,
-	2 * time.Minute,
-	10 * time.Minute,
-	30 * time.Minute,
-}
 
 func (s *Service) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	if err := s.Core.Bootstrap(ctx); err != nil {
@@ -98,18 +68,14 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 		log.Printf("scheduler: abandoned-run sweep failed: %v", err)
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.Notifier != nil {
-		if err := s.Notifier.Authorize(); err != nil {
-			log.Printf("scheduler: notifications unavailable: %v", err)
-		}
-	}
 	// The engine hears about finished runs through the chat service itself,
 	// so it never has to poll for the assistant row to settle.
 	s.Chat.OnRunFinished(s.runFinished)
 	// Task writes (the agent's tools, a pause) and a freed agent both demand
 	// an immediate sweep, not the next timer tick: a routine that came due
 	// while its agent was mid-chat must fire the moment that chat ends.
-	s.wake = make(chan struct{}, 1)
+	s.wake = wake.NewPoke()
+	s.connectivity = wake.NewOnline()
 	s.Core.OnEvent(func(name string, _ any) {
 		if name == Shared.EventScheduleUpdated {
 			s.poke()
@@ -130,7 +96,7 @@ func (s *Service) ServiceShutdown() error {
 }
 
 func (s *Service) loop() {
-	for {
+	for s.ctx.Err() == nil {
 		// The first sweep runs at boot: everything that came due while the app
 		// was closed fires as soon as the machine is back and online.
 		wait, err := s.sweep(s.ctx)
@@ -139,33 +105,15 @@ func (s *Service) loop() {
 			// A broken sweep must not spin the loop against a dead database.
 			wait = maxSleep
 		}
-		if wait > maxSleep {
-			wait = maxSleep
-		}
-		if wait < time.Second {
-			wait = time.Second
-		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-s.ctx.Done():
-			timer.Stop()
-			return
-		case <-s.wake:
-			// A schedule changed or an agent freed up: sweep again now. The
-			// wait the timer promised is only a backstop.
-			timer.Stop()
-		case <-timer.C:
-			timer.Stop()
-		}
+		s.wake.Sleep(s.ctx, wait)
 	}
 }
 
 // poke nudges the loop into an immediate sweep. It never blocks and never
 // queues more than one nudge: a sweep is cheap even when nothing is due.
 func (s *Service) poke() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
+	if s.wake != nil {
+		s.wake.Poke()
 	}
 }
 
@@ -208,79 +156,25 @@ func (s *Service) scheduleDelay() (time.Duration, error) {
 // readyWait is the shortest remaining backoff across the due tasks, zero as
 // soon as any one of them is free to attempt.
 func (s *Service) readyWait(due []Storage.ScheduledTask, now time.Time) time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	wait := time.Duration(-1)
+	var ids []string
 	for _, t := range due {
-		remaining := time.Duration(0)
-		if f := s.failures[t.ID]; f != nil {
-			remaining = time.Until(f.until)
-			if remaining < 0 {
-				remaining = 0
-			}
-		}
-		if remaining == 0 {
-			return 0
-		}
-		if wait < 0 || remaining < wait {
-			wait = remaining
-		}
+		ids = append(ids, t.ID)
 	}
-	if wait < 0 {
-		return 0
-	}
-	return wait
+	return s.failures.Remaining(ids, now)
 }
 
 // suppressed reports whether a task is sitting out a failure backoff.
 func (s *Service) suppressed(id string, now time.Time) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f := s.failures[id]
-	if f == nil {
-		return false
-	}
-	if now.Before(f.until) {
-		return true
-	}
-	delete(s.failures, id)
-	return false
+	return s.failures.Suppressed(id, now)
 }
 
 // noteFailure widens a task's backoff and returns how long it now waits.
 func (s *Service) noteFailure(id string, now time.Time) time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.failures == nil {
-		s.failures = map[string]*failureState{}
-	}
-	f := s.failures[id]
-	if f == nil {
-		f = &failureState{}
-		s.failures[id] = f
-	}
-	f.count++
-	step := failureBackoff[len(failureBackoff)-1]
-	if f.count-1 < len(failureBackoff) {
-		step = failureBackoff[f.count-1]
-	}
-	f.until = now.Add(step)
-	// A cancelled schedule's state would otherwise live forever; expired rows
-	// cost nothing to drop once the map stops being trivially small.
-	if len(s.failures) > 32 {
-		for k, v := range s.failures {
-			if now.After(v.until) {
-				delete(s.failures, k)
-			}
-		}
-	}
-	return step
+	return s.failures.NoteFailure(id, now)
 }
 
 func (s *Service) clearFailure(id string) {
-	s.mu.Lock()
-	delete(s.failures, id)
-	s.mu.Unlock()
+	s.failures.ClearFailure(id)
 }
 
 // sweep attempts every due task and reports how long the caller should wait
@@ -288,7 +182,7 @@ func (s *Service) clearFailure(id string) {
 func (s *Service) sweep(ctx context.Context) (time.Duration, error) {
 	// No network means no model calls; leave every task due and retry on the
 	// probe interval instead of burning schedules against an offline agent.
-	if !s.online() {
+	if !s.connectivity.Check() {
 		return offlineRetry, nil
 	}
 	now := time.Now()
@@ -501,48 +395,6 @@ func (s *Service) runFinished(out servicechat.RunOutcome) {
 	// — the exact case of a routine coming due mid-conversation — should not
 	// wait for the next timer tick.
 	s.poke()
-	body := "The scheduled run finished."
-	if msg, found, err := s.Core.DB.GetMessage(out.AssistantMessageID); err == nil && found {
-		if line := firstLine(msg.Text); line != "" {
-			body = line
-		}
-	}
-	if detail != "" {
-		body = fmt.Sprintf("%s (%s)", body, detail)
-	}
-	if s.Notifier != nil && !s.isAgentMuted(p.agentID) {
-		s.Notifier.Notify(p.runID, p.title, body)
-	}
-}
-
-func (s *Service) isAgentMuted(agentID string) bool {
-	agentID = strings.TrimSpace(agentID)
-	if agentID == "" || s.Core == nil || s.Core.DB == nil {
-		return false
-	}
-	raw, _, err := s.Core.DB.GetAppSetting("muted_agent_ids")
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return false
-	}
-	var ids []string
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return false
-	}
-	for _, id := range ids {
-		if strings.TrimSpace(id) == agentID {
-			return true
-		}
-	}
-	return false
-}
-
-func firstLine(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	line = strings.TrimSpace(line)
-	if r := []rune(line); len(r) > 160 {
-		line = string(r[:160]) + "…"
-	}
-	return line
 }
 
 // lateLate is the qualifier a fire's lateness earns: within a minute is a
@@ -567,32 +419,4 @@ func humanDelay(ms int64) string {
 	default:
 		return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
 	}
-}
-
-// online reports whether the machine has network, cached briefly so a
-// multi-task sweep doesn't pay the probe per fire.
-func (s *Service) online() bool {
-	s.onlineMu.Lock()
-	defer s.onlineMu.Unlock()
-	if !s.onlineAt.IsZero() && time.Since(s.onlineAt) < onlineCache {
-		return s.onlineOK
-	}
-	s.onlineAt = time.Now()
-	s.onlineOK = probe()
-	return s.onlineOK
-}
-
-func probe() bool {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://ipwho.is/", nil)
-	if err != nil {
-		return false
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false
-	}
-	defer res.Body.Close()
-	return res.StatusCode < 500
 }

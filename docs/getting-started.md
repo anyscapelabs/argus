@@ -25,19 +25,13 @@ wails3 dev -config ./build/config.yml -port 9245
 task dev
 ```
 
-## Pair the app
+## Sign in
 
-Argus pairs against the Anyscape Gateway:
+1. Select **Sign in** in Argus. The app opens the Gateway console in your browser.
+2. Sign in or create an account, verify your email, and approve the code shown on your desktop.
+3. Choose **Return to Argus**, or switch back yourself. The desktop finishes sign-in even when your browser cannot open `argus://` links.
 
-1. Create a service-account key in the Gateway console (Settings → Service
-   Accounts).
-2. Paste it into the app's sign-in screen. The key is verified against the
-   gateway and stored in the OS keyring.
-3. Entitlements are cached locally so the app works offline within the
-   supported grace period.
-
-Model traffic follows the gateway the key paired against, not the build-time
-`VITE_ANYSCAPE_GATEWAY_URL` (see [configuration](reference/configuration.md)).
+Argus keeps its own session in the OS keyring and caches verified entitlements for offline use. Existing installations with a saved API key can continue using it. To use a different gateway for development, see [configuration](reference/configuration.md).
 
 ## Build and test
 

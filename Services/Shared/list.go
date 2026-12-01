@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anyscapelabs/argus/Keyring"
+	"github.com/anyscapelabs/argus/Models"
 	"github.com/anyscapelabs/argus/Net"
 	"github.com/anyscapelabs/argus/Provider"
 	"github.com/anyscapelabs/argus/Storage"
@@ -24,6 +25,7 @@ const (
 )
 
 type LiveModel struct {
+	Cost       *Models.Cost // optional gateway-advertised USD per million tokens
 	ID         string
 	Name       string
 	ContextLen int64
@@ -123,8 +125,12 @@ func (c *Core) FetchLive(ctx context.Context, provider Provider.Provider, extraH
 	if !provider.NoAuth {
 		stored, kerr := Keyring.GetFor(provider.ID)
 		if kerr != nil {
-			if errors.Is(kerr, Keyring.ErrNotFound) {
+if errors.Is(kerr, Keyring.ErrNotFound) {
+			if provider.ID == RouterProviderID {
+				e.err = NewError(CodeNotConfigured, "Sign in to Argus first.")
+			} else {
 				e.err = NewError(CodeNotConfigured, "Connect "+provider.ID+" first. Paste the API key in Settings")
+			}
 			} else {
 				e.err = NewError(CodeStorage, "The secrets store is unreachable. Re-enter the key")
 			}

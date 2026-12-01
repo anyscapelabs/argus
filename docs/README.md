@@ -26,6 +26,8 @@ reference copy and link to it from everywhere else.
   main architectural decisions.
 - [Chat pipeline](concepts/chat-pipeline.md) —
   the six stages of a chat turn, what each stage owns, and what it must not do.
+- [Teammate voice](concepts/teammate-voice.md) —
+  research and sample exchanges for deciding how and when Argus should speak.
 - [Security](concepts/security.md) —
   trust boundaries, secrets, pairing, permissions, account isolation, and local
   data boundaries.
@@ -43,6 +45,8 @@ reference copy and link to it from everywhere else.
   the Argus-owned Chrome session, what it can do, takeover, and safety gates.
 - [Scheduler and background tasks](guides/scheduler.md) —
   durable routines and reminders, unattended runs, recovery.
+- [Responsibilities](guides/responsibilities.md) —
+  give an agent a finite goal, review its results, and approve an email.
 - [Skills and memory](guides/skills-and-memory.md) —
   progressive skill loading and the structured memory system.
 - [Releases and secrets](guides/releases-and-secrets.md) —

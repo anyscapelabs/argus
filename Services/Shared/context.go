@@ -9,6 +9,7 @@ import "context"
 type unattendedKey struct{}
 type scheduledFireKey struct{}
 type agentRunKey struct{}
+type reactionTargetKey struct{}
 
 type AgentRunContext struct {
 	ThreadID  string
@@ -53,4 +54,48 @@ func AgentRun(ctx context.Context) AgentRunContext {
 	}
 	run, _ := ctx.Value(agentRunKey{}).(AgentRunContext)
 	return run
+}
+
+// WithReactionTarget binds the human message a direct turn is answering. The
+// react_to_message tool uses it so the model cannot react to an arbitrary row.
+func WithReactionTarget(ctx context.Context, messageID string) context.Context {
+	return context.WithValue(ctx, reactionTargetKey{}, messageID)
+}
+
+func ReactionTarget(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(reactionTargetKey{}).(string)
+	return id
+}
+
+// accessTierCapKey caps MCP access tier for a run. "draft" clamps full→draft;
+// "read" clamps everything to read-only. Silent responsibility runs set a cap.
+type accessTierCapKey struct{}
+
+type deferralSinkKey struct{}
+
+func WithDeferralSink(ctx context.Context, fn func(string)) context.Context {
+	return context.WithValue(ctx, deferralSinkKey{}, fn)
+}
+func DeferToRun(ctx context.Context, tool string) bool {
+	fn, _ := ctx.Value(deferralSinkKey{}).(func(string))
+	if fn == nil {
+		return false
+	}
+	fn(tool)
+	return true
+}
+
+func WithAccessTierCap(ctx context.Context, cap string) context.Context {
+	return context.WithValue(ctx, accessTierCapKey{}, cap)
+}
+
+func AccessTierCap(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	v, _ := ctx.Value(accessTierCapKey{}).(string)
+	return v
 }

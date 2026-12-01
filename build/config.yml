@@ -67,6 +67,10 @@ dev_mode:
       type: primary
       exit_policy: shutdown
 
+protocols:
+  - scheme: argus
+    description: Argus desktop sign-in
+
 # File Associations
 # More information at: https://v3.wails.io/noit/done/yet
 fileAssociations:

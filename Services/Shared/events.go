@@ -28,7 +28,10 @@ const (
 	EventMCPConnectResolved  = "mcp:connect:resolved"
 	EventMCPConnectStatus    = "mcp:connect:status"
 	EventIntegrationsChanged = "integrations:changed"
-	EventActivity            = "agent:activity"
+	// EventAccountAuthenticated fires after a desktop session is verified, so
+	// services that need the account credential can attach to the live router.
+	EventAccountAuthenticated = "account:authenticated"
+	EventActivity             = "agent:activity"
 	// EventScheduleUpdated fires whenever scheduled_tasks changes — the agent
 	// created or cancelled one, or the engine advanced, retired or paused it —
 	// so the routines panel redraws from the database instead of polling.
@@ -54,6 +57,21 @@ const (
 	// build newer than the running one, so an open "This App" page offers the
 	// Update button without the user pressing "Check for update" first.
 	EventUpdatesAvailable = "updates:available"
+	// Responsibility Engine events. responsibility:updated is silent panel
+	// invalidation; run_started/run_finished drive the tray dot only; only
+	// chat:message with kind responsibility_notice reaches chat (3 notices).
+	EventResponsibilityUpdated     = "responsibility:updated"
+	EventBriefingUpdated           = "briefing:updated"
+	EventBriefingClock             = "briefing:clock"
+	EventResponsibilityFlag        = "responsibility:setting"
+	ResponsibilityFlag             = "responsibilities_enabled"
+	EventResponsibilityRunStarted  = "responsibility:run_started"
+	EventResponsibilityRunFinished = "responsibility:run_finished"
+	// Cross-service wake-ups.
+	EventUserReplied        = "user.replied"
+	EventMCPConnected       = "mcp.connected"
+	EventApprovalResolved   = "approval.resolved"
+	EventGmailEmailReceived = "gmail.email_received"
 )
 
 const (

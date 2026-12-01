@@ -35,6 +35,13 @@ type Client struct {
 func (c *Client) Tools() []RemoteTool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	return c.ToolsContext(ctx)
+}
+
+func (c *Client) ToolsContext(ctx context.Context) []RemoteTool {
+	if c.conn.composio != nil {
+		return c.conn.composio.Tools(ctx)
+	}
 	res, err := c.conn.sess.ListTools(ctx, &mcp.ListToolsParams{})
 	if err != nil {
 		return nil
@@ -61,6 +68,19 @@ func (c *Client) Tools() []RemoteTool {
 // CallTool runs one tool and returns its text content, or an error carrying
 // the server's tool-error text.
 func (c *Client) CallTool(ctx context.Context, name, argsJSON string) (string, error) {
+	return c.call(ctx, name, argsJSON, false)
+}
+
+// CallJSON asks for the structured result when a read tool provides both a
+// human-readable summary and machine-readable content.
+func (c *Client) CallJSON(ctx context.Context, name, argsJSON string) (string, error) {
+	return c.call(ctx, name, argsJSON, true)
+}
+
+func (c *Client) call(ctx context.Context, name, argsJSON string, structured bool) (string, error) {
+	if c.conn.composio != nil {
+		return c.conn.composio.CallTool(ctx, name, argsJSON)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	var args map[string]any
@@ -77,6 +97,11 @@ func (c *Client) CallTool(ctx context.Context, name, argsJSON string) (string, e
 	if res == nil {
 		return "{}", nil
 	}
+	if structured && res.StructuredContent != nil {
+		if b, e := json.Marshal(res.StructuredContent); e == nil {
+			return string(b), nil
+		}
+	}
 	return resultText(res), nil
 }
 
@@ -85,7 +110,7 @@ func (c *Client) CallTool(ctx context.Context, name, argsJSON string) (string, e
 // client wrapped around it, so the check goes through the live registry
 // rather than the held pointer.
 func (c *Client) Healthy() bool {
-	if c == nil || c.conn == nil || c.conn.sess == nil {
+	if c == nil || c.conn == nil || (c.conn.sess == nil && c.conn.composio == nil) {
 		return false
 	}
 	c.m.mu.RLock()
@@ -119,7 +144,7 @@ func (m *Manager) GetConnectionClient(ctx context.Context, serverID, connectionI
 	m.mu.RLock()
 	sc, ok := m.connections[connectionID]
 	m.mu.RUnlock()
-	if !ok || sc.sess == nil || sc.serverID != serverID {
+	if !ok || (sc.sess == nil && sc.composio == nil) || sc.serverID != serverID {
 		return nil, fmt.Errorf("account %s for %s is not connected; reconnect it before use", connectionID, serverID)
 	}
 	return &Client{m: m, serverID: serverID, conn: sc}, nil

@@ -1,4 +1,4 @@
-import { GoArrowUpRight } from 'react-icons/go'
+import { GoArrowUpRight, GoSync } from 'react-icons/go'
 import { FALLBACK_VERSION } from '../domains/updater/api'
 import { useCheckForUpdate, useInstallUpdate, useUpdateStatus } from '../domains/updater/hooks'
 
@@ -8,6 +8,9 @@ export default function Updates() {
   const update = useInstallUpdate()
   const version = status?.current || FALLBACK_VERSION
   const hasUpdate = status?.available ?? false
+  const restarting = update.isSuccess && update.data?.state === 'restarting'
+  const updateBusy = update.isPending || restarting
+  const updateLabel = update.isPending ? 'Updating…' : restarting ? 'Restarting…' : 'Update'
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
@@ -25,21 +28,30 @@ export default function Updates() {
           {hasUpdate ? (
             <button
               type="button"
-              className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm text-accent-foreground hover:opacity-90"
+              disabled={updateBusy}
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-sm text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               onClick={() => update.mutate()}
             >
-              Update
+              {updateBusy && <GoSync size={14} className="animate-spin" aria-hidden="true" />}
+              {updateLabel}
             </button>
           ) : (
             <button
               type="button"
-              className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm text-accent-foreground hover:opacity-90"
+              disabled={check.isPending}
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-sm text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               onClick={() => check.mutate()}
             >
-              Check for update
+              {check.isPending && <GoSync size={14} className="animate-spin" aria-hidden="true" />}
+              {check.isPending ? 'Checking…' : 'Check for update'}
             </button>
           )}
         </div>
+        {(update.error || check.error) && (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {update.error?.message || check.error?.message}
+          </p>
+        )}
         <h2 className="mt-6 text-lg text-primary">Help</h2>
         <div className="mt-2 overflow-hidden rounded-lg border border-primary">
           <button type="button" className="flex w-full items-center justify-between px-4 py-3 text-left text-sm text-primary hover:bg-hover-primary">

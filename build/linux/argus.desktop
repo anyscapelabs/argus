@@ -1,10 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Argus Agent
-Exec=argus-agent
+Exec=argus-agent %u
 Icon=argus-agent
 Categories=Development;
 Terminal=false
 Keywords=wails
 Version=1.0
 StartupNotify=false
+MimeType=x-scheme-handler/argus;
