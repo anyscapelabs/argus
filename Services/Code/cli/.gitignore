@@ -1,5 +1,5 @@
 bin/
-argus
+/argus
 .argus/
 .argus/checkpoints/
 *.test
