@@ -1,6 +1,7 @@
 package Keyring
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -9,9 +10,43 @@ import (
 
 const service = "argus"
 
-// AccountKeyRef is the keyring ref for the asp_live service-account key.
-// The router provider authenticates with this key, not a per-provider one.
 const AccountKeyRef = "account/key"
+const SessionRef = "account/session"
+
+type RouterCredential struct {
+	Token     string `json:"token"`
+	ServerURL string `json:"issuer,omitempty"` // empty for legacy service-account keys
+	UserID    string `json:"userId,omitempty"`
+}
+
+func SaveSession(credential RouterCredential) error {
+	encoded, err := json.Marshal(credential)
+	if err != nil {
+		return err
+	}
+	return SetSecret(SessionRef, string(encoded))
+}
+
+func GetSession() (RouterCredential, error) {
+	raw, err := GetSecret(SessionRef)
+	if err != nil {
+		return RouterCredential{}, err
+	}
+	var credential RouterCredential
+	if json.Unmarshal([]byte(raw), &credential) != nil || credential.Token == "" || credential.ServerURL == "" || credential.UserID == "" {
+		return RouterCredential{}, errors.New("invalid session in secrets store")
+	}
+	return credential, nil
+}
+
+func GetRouterCredential() (RouterCredential, error) {
+	credential, err := GetSession()
+	if !errors.Is(err, ErrNotFound) {
+		return credential, err
+	}
+	key, err := GetSecret(AccountKeyRef)
+	return RouterCredential{Token: key}, err
+}
 
 // KeyFor returns the secret ref a provider authenticates with. The single
 // argus-router provider uses the account key; per-provider refs are kept for
@@ -32,9 +67,11 @@ func Ref(providerID string) string {
 	return "provider/" + providerID + "/api_key"
 }
 
-// GetFor reads the secret a provider authenticates with (account key for
-// the router provider, per-provider ref for legacy providers).
 func GetFor(providerID string) (string, error) {
+	if providerID == "argus-router" {
+		credential, err := GetRouterCredential()
+		return credential.Token, err
+	}
 	return GetSecret(KeyFor(providerID))
 }
 

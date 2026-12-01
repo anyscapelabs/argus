@@ -126,12 +126,13 @@ The [Responsibilities guide](../guides/responsibilities.md) covers finite goals 
 - Voice call transcript persistence and rendering in chat.
 - Real-time interaction support coordinated through backend services and frontend hooks/components.
 
-## Account, pairing, and entitlements
+## Account sign-in and entitlements
 
-**Primary areas:** `Services/Account/*`, `Keyring/*`, `frontend/src/pages/SignIn.tsx`, `frontend/src/pages/Onboarding.tsx`, `frontend/src/pages/Profile.tsx`, `frontend/src/pages/Billing.tsx`, `frontend/src/domains/account/*`
+**Primary areas:** `Services/Account/*`, `Keyring/*`, `frontend/src/pages/SignIn.tsx`, `frontend/src/pages/Profile.tsx`, `frontend/src/pages/Billing.tsx`, `frontend/src/domains/account/*`
 
-- Device pairing with an agent key stored in the OS keyring.
+- Browser-based device approval with a separate desktop session in the OS keyring; existing API-key installs remain supported.
 - Entitlements verification against the gateway and cached offline access within grace period.
+- Agents can acknowledge a message that needs no reply with a single emoji reaction instead of a text reply.
 - Account/profile views and plan-related UI (including billing/settings surfaces).
 - Sign-out and tenant isolation behavior to prevent cross-account data leakage.
 

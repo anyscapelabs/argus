@@ -371,7 +371,7 @@ export default function IntegrationDetail({
       </div>
       <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8 pt-8">
         <div className="flex items-center gap-3">
-          <div className="h-12 w-12 overflow-hidden rounded-xl border border-secondary">
+          <div className="h-12 w-12 overflow-hidden rounded-lg">
             <img src={icon} alt={name} className="h-full w-full object-cover" />
           </div>
           <div className="flex min-w-0 flex-col">
@@ -534,7 +534,7 @@ export default function IntegrationDetail({
                       <img
                         src={conn.account_email ? `https://unavatar.io/google/${encodeURIComponent(conn.account_email)}` : icon}
                         alt=""
-                        className="h-8 w-8 shrink-0 rounded-full object-cover bg-secondary"
+                        className="h-8 w-8 shrink-0 rounded-lg object-cover bg-secondary"
                         onError={(e) => {
                           e.currentTarget.onerror = null
                           e.currentTarget.src = icon

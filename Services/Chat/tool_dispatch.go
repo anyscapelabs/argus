@@ -45,11 +45,13 @@ var toolRunners = map[string]toolRunner{
 	"web_search":             runWebSearchTool,
 	"connect_mcp":            runConnectMCPTool,
 	"conversation_read":      runConversationReadTool,
+	"react_to_message":       runReactToMessageTool,
 	"write_artifact":         runWriteArtifactTool,
 	"create_slides":          runCreateSlidesToolDispatch,
 	"browser":                runBrowserTool,
 	Permission.TerminalTool:  runTerminalTool,
 	Permission.EmailSendTool: runEmailSendTool,
+	"delegate_code":          runDelegateCodeTool,
 }
 
 // The shared permission gate must run before any of the three file operations.

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { FaArrowLeft, FaBell } from 'react-icons/fa'
-import { IoCardOutline, IoGlobeOutline, IoPersonCircleOutline, IoSearch, IoShieldCheckmarkOutline, IoSunnyOutline } from 'react-icons/io5'
+import { IoCardOutline, IoGlobeOutline, IoNewspaperOutline, IoPersonCircleOutline, IoSearch, IoShieldCheckmarkOutline, IoSunnyOutline } from 'react-icons/io5'
 import { LuCircleGauge } from 'react-icons/lu'
 import { SlScreenDesktop } from 'react-icons/sl'
 import type { ComponentType } from 'react'
@@ -21,12 +21,12 @@ const SECTIONS: { title: string; items: SettingsItem[] }[] = [
       { tab: 'profile', label: 'Profile', icon: IoPersonCircleOutline },
       { tab: 'appearance', label: 'Appearance', icon: IoSunnyOutline },
       { tab: 'notifications', label: 'Notifications', icon: FaBell },
-      { tab: 'briefing', label: 'Daily briefing', icon: IoSunnyOutline },
     ],
   },
   {
     title: 'Agents',
     items: [
+      { tab: 'briefing', label: 'Daily briefing', icon: IoNewspaperOutline },
       { tab: 'browser', label: 'Browser', icon: IoGlobeOutline },
       { tab: 'permissions', label: 'Permissions', icon: IoShieldCheckmarkOutline },
     ],

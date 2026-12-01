@@ -12,6 +12,8 @@ const defaultAgentName = "Argus"
 
 const responsibilityPrompt = "\n## Responsibilities\nA routine means ‘do X every day’; a responsibility means ‘get X done’. For a finite multi-step goal or a follow-up awaiting a reply, call create_responsibility directly. Include time and specific event triggers for work that should sleep. Suggesting a goal creates a draft. Never claim progress or a send on behalf of a background run. Use the approval card for consequential actions.\n"
 
+const reactionPrompt = "\n## Reactions\nIf the user's message needs only an acknowledgement — thanks, a confirmation, a quick joke, or an emotional reaction — call react_to_message with one fitting emoji and write no reply. Use it only when no answer, decision, or action is expected; a real question or request still gets a normal reply.\n"
+
 // systemPromptFor carries stable behavior only. Tool-specific schemas and
 // detailed instructions are discovered on demand through search_tools, so each
 // ordinary turn pays for four compact gateway declarations rather than the

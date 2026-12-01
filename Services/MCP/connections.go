@@ -39,6 +39,9 @@ func (c *Client) Tools() []RemoteTool {
 }
 
 func (c *Client) ToolsContext(ctx context.Context) []RemoteTool {
+	if c.conn.composio != nil {
+		return c.conn.composio.Tools(ctx)
+	}
 	res, err := c.conn.sess.ListTools(ctx, &mcp.ListToolsParams{})
 	if err != nil {
 		return nil
@@ -75,6 +78,9 @@ func (c *Client) CallJSON(ctx context.Context, name, argsJSON string) (string, e
 }
 
 func (c *Client) call(ctx context.Context, name, argsJSON string, structured bool) (string, error) {
+	if c.conn.composio != nil {
+		return c.conn.composio.CallTool(ctx, name, argsJSON)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	var args map[string]any
@@ -104,7 +110,7 @@ func (c *Client) call(ctx context.Context, name, argsJSON string, structured boo
 // client wrapped around it, so the check goes through the live registry
 // rather than the held pointer.
 func (c *Client) Healthy() bool {
-	if c == nil || c.conn == nil || c.conn.sess == nil {
+	if c == nil || c.conn == nil || (c.conn.sess == nil && c.conn.composio == nil) {
 		return false
 	}
 	c.m.mu.RLock()
@@ -138,7 +144,7 @@ func (m *Manager) GetConnectionClient(ctx context.Context, serverID, connectionI
 	m.mu.RLock()
 	sc, ok := m.connections[connectionID]
 	m.mu.RUnlock()
-	if !ok || sc.sess == nil || sc.serverID != serverID {
+	if !ok || (sc.sess == nil && sc.composio == nil) || sc.serverID != serverID {
 		return nil, fmt.Errorf("account %s for %s is not connected; reconnect it before use", connectionID, serverID)
 	}
 	return &Client{m: m, serverID: serverID, conn: sc}, nil

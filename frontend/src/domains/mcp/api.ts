@@ -20,6 +20,7 @@ export type MCPConnectRequestView = {
   label?: string
   expected_email?: string
   access_level?: AccessLevel
+  source?: string
   // Set once the card has settled, so a restored card shows its last state
   // instead of offering Connect again.
   state?: MCPConnectState
@@ -111,7 +112,7 @@ export async function listIntegrations(): Promise<IntegrationView[]> {
 }
 
 export async function registerMCPConnect(agentID: string, agentName: string, serverID: string): Promise<string> {
-  return (await (MCPConnectService as any).Register(agentID, agentName, serverID, '', '', '', 'draft')) ?? ''
+  return (await (MCPConnectService as any).Register(agentID, agentName, serverID, '', '', '', 'draft', 'page')) ?? ''
 }
 
 export async function disconnectIntegration(serverID: string): Promise<void> {
@@ -180,6 +181,7 @@ export async function requestAccountConnection(input: {
     input.expectedEmail ?? '',
     input.connectionID ?? '',
     input.accessLevel,
+    'page',
   )) ?? ''
 }
 

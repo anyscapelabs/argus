@@ -86,7 +86,9 @@ export function weaveTranscript({
   // A chip marks the start of a new day, or a gap of an hour or more.
   const needsChip = (ts: number) => !!ts && (!prevTs || dayKey(ts) !== dayKey(prevTs) || ts - prevTs >= HOUR_MS)
   const pushExtra = (e: Extra) => {
-    if (e.notice) items.push({ kind: 'notice', id: e.id, notice: e.notice })
+    if (e.notice) {
+      if (e.notice.kind !== 'mcp') items.push({ kind: 'notice', id: e.id, notice: e.notice })
+    }
     else if (e.takeover) items.push({ kind: 'takeoverCard', id: e.id })
     else if (e.artifact) items.push({ kind: 'artifactCard', id: e.id, artifact: e.artifact })
     else if (e.voice) items.push({ kind: 'voiceMsg', id: e.id, seconds: e.voice.seconds })

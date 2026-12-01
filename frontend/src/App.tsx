@@ -12,7 +12,7 @@ import SettingsSidebar from './components/settings/SettingsSidebar'
 import type { SettingsTab } from './components/settings/SettingsSidebar'
 import Updates from './pages/Updates'
 import Spinner from './components/Spinner'
-import { usePairing, useAccount } from './domains/account/hooks'
+import { usePairing } from './domains/account/hooks'
 import { useRunIndicator, type RunIndicator } from './domains/chat/runIndicator'
 import { createCoalescedInvalidator } from './domains/chat/invalidate'
 import { clearUnread, subscribeChatUnread, useUnreadStore } from './domains/chat/unread'
@@ -20,7 +20,6 @@ import { subscribeGoalEvents } from './domains/responsibility/hooks'
 import { subscribeBriefings } from './domains/briefing/hooks'
 import { useThemeMode, useAccent } from './lib/theme'
 
-const Onboarding = lazy(() => import('./pages/Onboarding'))
 const SignIn = lazy(() => import('./pages/SignIn'))
 const Chat = lazy(() => import('./pages/Chat'))
 const BriefingSettings = lazy(() => import('./domains/briefing/BriefingSettings'))
@@ -35,14 +34,13 @@ const Integrations = lazy(() => import('./pages/Integrations'))
 const IntegrationDetail = lazy(() => import('./pages/IntegrationDetail'))
 const ArtifactViewer = lazy(() => import('./pages/ArtifactViewer'))
 
-type Page = 'signin' | 'onboarding' | 'chat' | 'settings' | 'integrations' | 'integration'
+type Page = 'signin' | 'chat' | 'settings' | 'integrations' | 'integration'
 
 export default function App() {
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const qc = useQueryClient()
 
-  const { pairing, leave } = usePairing(true)
-  const { data: account } = useAccount()
+  const { pairing, leave, account } = usePairing(true)
   const [page, setPage] = useState<Page>('signin')
   const [openArtifact, setOpenArtifact] = useState<string | null>(null)
   const [newAgentOpen, setNewAgentOpen] = useState(false)
@@ -89,28 +87,22 @@ export default function App() {
       setPage('chat')
       return
     }
-    if (pairing.status === 'invalid') {
-      setPage('onboarding')
-      return
-    }
     setPage('signin')
   }, [pairing.status, booted])
 
   useEffect(() => {
-    if (!booted || pairing.status === 'valid') return
+    if (!booted) return
+    if (pairing.status === 'valid') {
+      if (page === 'signin') setPage('chat')
+      return
+    }
     if (page === 'chat' || page === 'settings' || page === 'integrations' || page === 'integration') {
       setRequestedMessage(undefined); setOpenArtifact(null)
       qc.removeQueries({ queryKey: ['briefing'] })
-      setPage(pairing.status === 'invalid' ? 'onboarding' : 'signin')
+      setNewAgentOpen(false); setActiveAgent('default'); setSidebarMode('main')
+      setPage('signin')
     }
   }, [booted, pairing.status, page, qc])
-
-  // Warm the chat chunk while the operator is still pairing, so the swap from
-  // onboarding to the conversation never stalls on a suspended page.
-  useEffect(() => {
-    if (page !== 'onboarding') return
-    void import('./pages/Chat')
-  }, [page])
 
   useEffect(() => {
     const invalidateAll = () => qc.invalidateQueries()
@@ -223,21 +215,10 @@ export default function App() {
           transition={{ duration: 0.18, ease: 'easeOut' }}
           className="flex min-h-0 flex-1 flex-col"
         >
-          {page === 'signin' ? (
+          {page === 'signin' || pairing.status !== 'valid' ? (
             <>
               <Toolbar />
-              <SignIn
-                onSignIn={() => setPage('onboarding')}
-                onCreateAccount={() => setPage('onboarding')}
-              />
-            </>
-          ) : page === 'onboarding' ? (
-            <>
-              <Toolbar />
-              <Onboarding
-                onBack={() => setPage('signin')}
-                onAuthenticated={() => setPage('chat')}
-              />
+              <SignIn initialError={pairing.status === 'invalid' ? pairing.message : undefined} />
             </>
           ) : page === 'integrations' ? (
             <div className="flex min-h-0 flex-1">
@@ -367,7 +348,6 @@ export default function App() {
                 }}
               />
               <Chat
-                openProfile={() => { setSettingsReturn('chat'); setSettingsTab('profile'); setPage('settings') }}
                 reconnect={() => {setActiveIntegration('gmail'); setPage('integration')}}
                 key={activeAgent}
                 agentID={activeAgent}
@@ -382,7 +362,7 @@ export default function App() {
           )}
         </motion.div>
       </Suspense>
-      {newAgentOverlay}
+      {pairing.status === 'valid' && newAgentOverlay}
     </div>
   )
 }

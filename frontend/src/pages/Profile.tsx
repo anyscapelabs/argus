@@ -1,5 +1,4 @@
 import { useMemo } from 'react'
-import { useGoalFlag, useSetGoalFlag } from '../domains/responsibility/hooks'
 import { useAccount, usePairing } from '../domains/account/hooks'
 import { useIntegrationCatalog } from '../domains/mcp/hooks'
 import UsageLimits from '../components/usage/UsageLimits'
@@ -15,8 +14,6 @@ function formatTokens(n: number): string {
 
 export default function Profile({ onManageBilling }: { onManageBilling?: () => void }) {
   const { data: account } = useAccount()
-  const goalFlag = useGoalFlag()
-  const changeFlag = useSetGoalFlag()
   const { leave } = usePairing(true)
   const { data: usageRows } = useUsageOverview()
   const { data: catalog = [] } = useIntegrationCatalog()
@@ -71,9 +68,6 @@ export default function Profile({ onManageBilling }: { onManageBilling?: () => v
         </div>
 
         <UsageLimits />
-        <section className="rounded-xl border border-primary p-4"><label className="flex items-center justify-between gap-3 text-sm">Responsibilities
-          <input type="checkbox" checked={goalFlag.data === true} disabled={goalFlag.isLoading || changeFlag.isPending} onChange={e => changeFlag.mutate(e.target.checked)} />
-        </label><p className="mt-1 text-xs text-secondary">Let agents work toward finite goals in the background.</p>{changeFlag.error && <p role="alert">{String(changeFlag.error)}</p>}</section>
 
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-4 rounded-xl border border-primary p-4">

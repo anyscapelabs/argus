@@ -55,11 +55,7 @@ func New(core *Shared.Core, chat *Chat.Service) *Service {
 }
 func (s *Service) db() *Storage.DB { return s.core.DB }
 func (s *Service) enabled() bool {
-	if s.db() == nil {
-		return false
-	}
-	v, _, err := s.db().GetAppSetting(FeatureFlagSetting)
-	return err == nil && v == "true"
+	return s.db() != nil
 }
 func jsonText(v any) string {
 	b, err := json.Marshal(v)

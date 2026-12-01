@@ -102,8 +102,8 @@ export function PromptBlock(withTools: boolean): $CancellablePromise<string> {
  * connection id requests access to an existing account; without one, a fresh
  * account is authenticated and then bound to the requesting agent.
  */
-export function Register(agentID: string, agentName: string, serverID: string, label: string, expectedEmail: string, connectionID: string, accessLevel: string): $CancellablePromise<string> {
-    return $Call.ByID(1379753735, agentID, agentName, serverID, label, expectedEmail, connectionID, accessLevel);
+export function Register(agentID: string, agentName: string, serverID: string, label: string, expectedEmail: string, connectionID: string, accessLevel: string, source: string): $CancellablePromise<string> {
+    return $Call.ByID(1379753735, agentID, agentName, serverID, label, expectedEmail, connectionID, accessLevel, source);
 }
 
 /**

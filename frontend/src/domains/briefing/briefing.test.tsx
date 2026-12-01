@@ -60,19 +60,27 @@ it('replays in fixed section order, marks read, and routes an offer to a draft o
   expect(briefings.BriefNow).not.toHaveBeenCalled()
 })
 
-it('saves a new wall time and displays the next fire returned by the service', async () => {
+it('saves a new wall time as soon as it changes', async () => {
   const initial: SettingsView = { preferences: { enabled: true, time: '08:00', days: ['mon'], sources: ['calendar'], delivery: 'desktop', when_empty: 'skip' },
     timezone: 'UTC', connected: [], next_at: Date.UTC(2026,10,30,8) }
   vi.mocked(briefings.Settings).mockResolvedValue(initial)
-  const next = Date.UTC(2026,10,30,11,30)
   vi.mocked(briefings.SaveSettings).mockImplementation(p => {
-    vi.mocked(briefings.Settings).mockResolvedValue({ ...initial, preferences: p, next_at: next })
+    vi.mocked(briefings.Settings).mockResolvedValue({ ...initial, preferences: p })
     return Promise.resolve() as ReturnType<typeof briefings.SaveSettings>
   })
   const tree = await mount(<BriefingSettings tenant="tenant" connect={vi.fn()} />)
   await vi.waitFor(() => expect(tree.root.findAllByProps({ type: 'time' })).toHaveLength(1))
   act(() => tree.root.findByProps({ type: 'time' }).props.onChange({ target: { value: '11:30' } }))
-  await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }))
-  expect(briefings.SaveSettings).toHaveBeenCalledWith({ ...initial.preferences, time: '11:30' })
-  await vi.waitFor(() => expect(tree.root.findAllByType('p').map(p => p.children.join(''))).toContain(`Next briefing: ${new Date(next).toLocaleString(undefined, { timeZone: 'UTC' })}`))
+  await vi.waitFor(() => expect(briefings.SaveSettings).toHaveBeenCalledWith({ ...initial.preferences, time: '11:30' }))
+})
+
+it('disables the calendar source when no calendar is connected', async () => {
+  const initial: SettingsView = { preferences: { enabled: true, time: '08:00', days: ['mon'], sources: ['calendar'], delivery: 'desktop', when_empty: 'skip' },
+    timezone: 'UTC', connected: [], next_at: Date.UTC(2026,10,30,8) }
+  vi.mocked(briefings.Settings).mockResolvedValue(initial)
+  const tree = await mount(<BriefingSettings tenant="tenant" connect={vi.fn()} />)
+  await vi.waitFor(() => expect(tree.root.findAllByProps({ role: 'switch' }).length).toBeGreaterThan(0))
+  const calendar = tree.root.findAllByProps({ role: 'switch' }).find(s => s.props['aria-label'] === 'Calendar')!
+  expect(calendar.props.disabled).toBe(true)
+  expect(tree.root.findAllByType('button').filter(b => b.children.join('') === 'Connect')).toHaveLength(1)
 })

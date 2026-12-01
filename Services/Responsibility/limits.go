@@ -50,5 +50,5 @@ const (
 	KeepLastRunsPerResponsibility = 20
 )
 
-// FeatureFlagSetting is the app_settings key gating the whole feature.
+// FeatureFlagSetting is the legacy preference key; responsibilities are always on.
 const FeatureFlagSetting = Shared.ResponsibilityFlag

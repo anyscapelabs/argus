@@ -119,15 +119,26 @@ export function ReactionPicker({ reaction, onReactionChange, onOpenChange, disab
   )
 }
 
-type ReactionBadgeProps = {
+type ReactionCloudProps = {
   reaction: string | null
+  side?: 'left' | 'right'
 }
 
-export function ReactionBadge({ reaction }: ReactionBadgeProps) {
+// iMessage-style tapback: a cloud with the emoji inside it. It sits beside the
+// message as a normal flex item so it reserves space instead of covering text.
+export function ReactionCloud({ reaction, side = 'right' }: ReactionCloudProps) {
   if (!reaction) return null
   return (
-    <span className="absolute -bottom-2 -right-2 z-10 flex items-center justify-center rounded-full bg-primary p-1 text-sm">
-      {reaction}
-    </span>
+    <div
+      role="img"
+      aria-label={`Reaction ${reaction}`}
+      className={`pointer-events-none relative flex h-12 min-w-12 shrink-0 items-center justify-center rounded-full bg-grey-700 px-2.5 text-2xl leading-none shadow-[0_6px_18px_rgba(0,0,0,0.65)] ring-1 ring-white/15 ${
+        side === 'right' ? 'after:-left-2' : 'after:-right-2'
+      } after:absolute after:top-3 after:h-3 after:w-3 after:rotate-45 after:bg-grey-700 after:content-['']`}
+    >
+      <span className="absolute -left-2 top-1 h-5 w-5 rounded-full bg-grey-700" />
+      <span className="absolute left-2 -top-2 h-6 w-6 rounded-full bg-grey-700" />
+      <span className="relative">{reaction}</span>
+    </div>
   )
 }

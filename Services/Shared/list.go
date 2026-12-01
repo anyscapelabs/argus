@@ -125,8 +125,12 @@ func (c *Core) FetchLive(ctx context.Context, provider Provider.Provider, extraH
 	if !provider.NoAuth {
 		stored, kerr := Keyring.GetFor(provider.ID)
 		if kerr != nil {
-			if errors.Is(kerr, Keyring.ErrNotFound) {
+if errors.Is(kerr, Keyring.ErrNotFound) {
+			if provider.ID == RouterProviderID {
+				e.err = NewError(CodeNotConfigured, "Sign in to Argus first.")
+			} else {
 				e.err = NewError(CodeNotConfigured, "Connect "+provider.ID+" first. Paste the API key in Settings")
+			}
 			} else {
 				e.err = NewError(CodeStorage, "The secrets store is unreachable. Re-enter the key")
 			}

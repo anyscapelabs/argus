@@ -1,17 +1,20 @@
 package Chat
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/anyscapelabs/argus/Keyring"
 	"github.com/anyscapelabs/argus/Services/Shared"
 )
 
-// The desktop deliberately does not name a live model: the router resolves the configured
-// default (the JSON entry flagged `default`) and injects it into the setup frame
-// itself, so the app never has to know a model id. The account key rides in the
-// URL's query because a WebSocket client (the webview) cannot set custom headers
-// and the browser cannot read the OS keyring.
+// The router chooses the live model. Webviews cannot set Authorization on the
+// WebSocket upgrade, so a session signs a request for a single-use voice ticket.
 func (s *Service) LiveConfig(agentID string) Shared.LiveConfigResult {
 	if aerr := s.Core.Ready(); aerr != nil {
 		return Shared.LiveConfigResult{Error: aerr}
@@ -21,11 +24,14 @@ func (s *Service) LiveConfig(agentID string) Shared.LiveConfigResult {
 	if base == "" {
 		return Shared.LiveConfigResult{Error: Shared.NewError(Shared.CodeNotConfigured, "The router is not configured")}
 	}
-	key, err := getKey(Shared.RouterProviderID)
-	if err != nil || strings.TrimSpace(key) == "" {
+	cred, err := Keyring.GetRouterCredential()
+	if err != nil || cred.Token == "" {
 		return Shared.LiveConfigResult{Error: Shared.NewError(Shared.CodeNotConfigured, "Connect your account before a voice call")}
 	}
-	wsURL := liveWSURL(base, key)
+	wsURL, err := liveCredentialURL(base, cred)
+	if err != nil {
+		return Shared.LiveConfigResult{Error: Shared.NewError(Shared.CodeProviderError, err.Error())}
+	}
 	if wsURL == "" {
 		return Shared.LiveConfigResult{Error: Shared.NewError(Shared.CodeBadInput, "The router URL is not valid")}
 	}
@@ -58,6 +64,37 @@ func (s *Service) routerBaseURL() string {
 }
 
 func liveWSURL(base, key string) string {
+	return liveURL(base, "key", key)
+}
+
+func liveCredentialURL(base string, cred Keyring.RouterCredential) (string, error) {
+	if cred.ServerURL == "" {
+		return liveWSURL(base, cred.Token), nil
+	}
+	if base != cred.ServerURL+"/v1" {
+		return "", errors.New("the voice gateway does not match your session")
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/live/ticket", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+cred.Token)
+	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", errors.New("could not reach the voice gateway")
+	}
+	defer res.Body.Close()
+	var result struct {
+		Ticket string `json:"ticket"`
+	}
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&result) != nil || result.Ticket == "" {
+		return "", errors.New("could not authorize this voice call")
+	}
+	return liveURL(base, "ticket", result.Ticket), nil
+}
+
+func liveURL(base, parameter, key string) string {
 	u, err := url.Parse(base)
 	if err != nil {
 		return ""
@@ -70,7 +107,7 @@ func liveWSURL(base, key string) string {
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/live"
 	q := u.Query()
-	q.Set("key", key)
+	q.Set(parameter, key)
 	u.RawQuery = q.Encode()
 	return u.String()
 }

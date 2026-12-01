@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	notifications "github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
@@ -20,6 +21,8 @@ import (
 	servicebrowser "github.com/anyscapelabs/argus/Services/Browser"
 	servicecatalog "github.com/anyscapelabs/argus/Services/Catalog"
 	servicechat "github.com/anyscapelabs/argus/Services/Chat"
+	servicecode "github.com/anyscapelabs/argus/Services/Code"
+	serviceintegrations "github.com/anyscapelabs/argus/Services/Integrations"
 	servicemcp "github.com/anyscapelabs/argus/Services/MCP"
 	servicemcpconnect "github.com/anyscapelabs/argus/Services/MCPConnect"
 	servicemodels "github.com/anyscapelabs/argus/Services/Models"
@@ -93,11 +96,26 @@ func main() {
 	models := &servicemodels.Service{Core: core}
 	catalog := &servicecatalog.Service{Core: core}
 	permissions := &servicepermission.Service{Core: core}
-	mcp := &servicemcp.Service{Core: core}
-	mcpConnect := &servicemcpconnect.Service{Core: core, MCP: mcp}
+	integrationCatalog, err := serviceintegrations.Default()
+	if cacheDir, cacheErr := Shared.CacheDir(); cacheErr == nil {
+		if cached, loadErr := serviceintegrations.LoadCached(cacheDir); loadErr == nil {
+			integrationCatalog = cached
+		} else {
+			log.Printf("integrations: using embedded fallback: %v", loadErr)
+		}
+	} else {
+		log.Printf("integrations: cache unavailable, using embedded fallback: %v", cacheErr)
+	}
+	if err != nil {
+		log.Printf("integrations: embedded fallback unavailable: %v", err)
+	}
+	integrations := &serviceintegrations.Service{Core: core, Catalog: integrationCatalog}
+	mcp := &servicemcp.Service{Core: core, Catalog: integrationCatalog}
+	mcpConnect := &servicemcpconnect.Service{Core: core, MCP: mcp, Catalog: integrationCatalog}
 	artifacts := &serviceartifacts.Service{Core: core}
 	uploads := &serviceuploads.Service{Core: core}
 	browser := &servicebrowser.Service{}
+	code := &servicecode.Service{Core: core}
 	skillsCacheDir, err := Shared.CacheDir()
 	if err != nil {
 		log.Printf("skills: cache directory unavailable: %v", err)
@@ -107,7 +125,7 @@ func main() {
 		log.Printf("skills: registry starting from embedded baseline: %v", err)
 		skills = &serviceskills.Service{Core: core}
 	}
-	chat := &servicechat.Service{Core: core, Permissions: permissions, MCP: mcp, MCPConnect: mcpConnect, Skills: skills, Artifacts: artifacts, Browser: browser}
+	chat := &servicechat.Service{Core: core, Permissions: permissions, MCP: mcp, MCPConnect: mcpConnect, Skills: skills, Artifacts: artifacts, Browser: browser, Code: code}
 	// When a sign-in settles, the connector hands the turn back to the agent
 	// instead of waiting for the user to say "I connected". Chat is set here
 	// rather than constructed inside the connector because Chat imports
@@ -131,21 +149,38 @@ func main() {
 		return func() { releaseNotifications(); releaseGoals(); releaseBriefings() }
 	}
 	models.BeforeAgentDelete = func(agent string) error { return Responsibility.RemoveAgent(goals, agent) }
-	chat.GoalsEnabled = func() bool {
-		v, _, err := core.DB.GetAppSetting(Shared.ResponsibilityFlag)
-		return err == nil && v == "true"
-	}
+	chat.GoalsEnabled = func() bool { return true }
 	chat.GoalTool = func(ctx context.Context, agent, origin, text, name, args string) (string, error) {
 		return Responsibility.InteractiveTool(goals, ctx, agent, origin, text, name, args)
 	}
 	// Updater is constructed before the application so it can be bound as a
 	// service; its Updater field is app.Updater, assigned once the app exists.
 	updates := &serviceupdater.Service{Core: core}
+	windowReady := make(chan struct{})
+	returnToDesktop := func(raw string) {
+		if raw == "argus://auth/complete" {
+			<-windowReady
+			window.Show().Focus()
+			window.EmitEvent("account:auth-complete")
+		}
+	}
 
 	app := application.New(application.Options{
 		Name:        "Argus Agent",
 		Description: "Your AI Pro Active Teammate",
 		Icon:        appIcon,
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.anyscapelabs.argus",
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				for _, arg := range data.Args {
+					returnToDesktop(arg)
+				}
+				if len(data.Args) <= 1 {
+					<-windowReady
+					window.Show().Focus()
+				}
+			},
+		},
 		Services: []application.Service{
 			application.NewService(account),
 			application.NewService(providers),
@@ -153,6 +188,7 @@ func main() {
 			application.NewService(catalog),
 			application.NewService(&servicepreferences.Service{Core: core}),
 			application.NewService(permissions),
+			application.NewService(integrations),
 			application.NewService(mcp),
 			application.NewService(mcpConnect),
 			application.NewService(artifacts),
@@ -216,6 +252,10 @@ func main() {
 		URL:              "/",
 	})
 	lifecycle := newBackgroundLifecycle(app, window, appIcon)
+	close(windowReady)
+	app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
+		returnToDesktop(event.Context().URL())
+	})
 	notifier.OnNotificationResponse(func(result notifications.NotificationResult) {
 		if result.Error == nil && result.Response.ID != "" && result.Response.ActionIdentifier == notifications.DefaultActionIdentifier {
 			lifecycle.show()

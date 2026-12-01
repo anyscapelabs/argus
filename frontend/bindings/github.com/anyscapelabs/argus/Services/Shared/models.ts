@@ -240,6 +240,13 @@ export interface DeckWriteResult {
     "error"?: ActionError | null;
 }
 
+export interface DesktopSignIn {
+    "verificationURL": string;
+    "userCode": string;
+    "interval": number;
+    "expiresIn": number;
+}
+
 /**
  * EntitlementPlan mirrors the API plan block.
  */
@@ -444,6 +451,7 @@ export interface MCPConnectRequestView {
     "label"?: string;
     "expected_email"?: string;
     "access_level"?: string;
+    "source"?: string;
 
     /**
      * State carries the card's last known state so a restored card shows what
@@ -694,6 +702,12 @@ export interface SendResult {
     "run_id"?: string;
     "user_message_id"?: string;
     "assistant_message_id"?: string;
+}
+
+export interface SignInPoll {
+    "status": string;
+    "interval"?: number;
+    "account"?: Entitlements | null;
 }
 
 export interface SlotView {

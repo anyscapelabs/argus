@@ -11,14 +11,10 @@ import { FiMoreHorizontal } from 'react-icons/fi'
 import { TiDocumentText } from 'react-icons/ti'
 import AgentAvatar from '../AgentAvatar'
 import EditAgentCard from '../EditAgentCard'
-import ResponsibilitiesPanel from '../../domains/responsibility/ResponsibilitiesPanel'
 import type { Link } from '../../domains/briefing/api'
 
 type RightPanelProps = {
   source?: Link
-  openProfile?: () => void
-  goalsEnabled?: boolean
-  showGoals?: boolean
   agentID?: string
   onClose?: () => void
   agentName?: string
@@ -27,7 +23,7 @@ type RightPanelProps = {
 
 const TABS = ['Details', 'Routines', 'Artifacts']
 
-export default function RightPanel({ agentID = 'default', onClose, onOpenArtifact, goalsEnabled, showGoals, source, openProfile }: RightPanelProps) {
+export default function RightPanel({ agentID = 'default', onClose, onOpenArtifact, source }: RightPanelProps) {
   const { data: profile } = useAgentProfile(agentID)
   const saveProfile = useSaveAgentProfile()
   const { data: routines, isLoading: routinesLoading, error: routinesError } = useScheduledTasks(agentID)
@@ -35,8 +31,7 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
   const { status, now } = useAgentStatus(agentID)
   const setTaskPaused = useSetTaskPaused()
   const [agentName, setAgentName] = useState('Argus')
-  const [active, setActive] = useState(source?.kind === 'routine' ? 'Routines' : (showGoals && (goalsEnabled || source?.kind === 'responsibility')) ? 'Responsibilities' : TABS[0])
-  useEffect(() => { if (showGoals && goalsEnabled) setActive('Responsibilities') }, [showGoals, goalsEnabled])
+  const [active, setActive] = useState(source?.kind === 'routine' ? 'Routines' : TABS[0])
   const [editOpen, setEditOpen] = useState(false)
 
   useEffect(() => {
@@ -51,7 +46,7 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: '100%', opacity: 0 }}
       transition={{ type: 'tween', duration: 0.2, ease: 'easeOut' }}
-      className="flex w-72 max-w-[40vw] shrink-0 flex-col border-l border-primary bg-primary self-stretch"
+      className="flex w-80 max-w-[40vw] shrink-0 flex-col border-l border-primary bg-primary self-stretch"
     >
       <div className="flex items-center p-2">
         <button
@@ -115,13 +110,13 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
         </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap justify-center gap-1 px-3 py-2">
-        {(goalsEnabled ? [...TABS, 'Responsibilities'] : TABS).map((tab) => (
+      <div className="mt-2 flex flex-nowrap justify-center gap-0.5 px-2 py-2">
+        {TABS.map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setActive(tab)}
-            className={`rounded-md px-2 py-1 text-sm font-medium transition-colors ${
+            className={`rounded-md px-1.5 py-1 text-sm font-medium whitespace-nowrap transition-colors ${
               active === tab
                 ? 'bg-secondary text-primary'
                 : 'text-secondary hover:text-primary'
@@ -133,7 +128,6 @@ export default function RightPanel({ agentID = 'default', onClose, onOpenArtifac
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        {active === 'Responsibilities' && (goalsEnabled ? <ResponsibilitiesPanel agent={agentID} initialID={source?.kind === 'responsibility' ? source.id : undefined} open={onOpenArtifact} /> : goalsEnabled === false && <button className="text-sm underline" onClick={openProfile}>Turn on Responsibilities in Profile to review this goal.</button>)}
         {active === 'Details' && (
           <div className="overflow-hidden rounded-lg border border-secondary bg-secondary">
             <div className="flex items-center justify-between px-3 py-2">

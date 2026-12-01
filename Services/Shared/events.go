@@ -28,7 +28,10 @@ const (
 	EventMCPConnectResolved  = "mcp:connect:resolved"
 	EventMCPConnectStatus    = "mcp:connect:status"
 	EventIntegrationsChanged = "integrations:changed"
-	EventActivity            = "agent:activity"
+	// EventAccountAuthenticated fires after a desktop session is verified, so
+	// services that need the account credential can attach to the live router.
+	EventAccountAuthenticated = "account:authenticated"
+	EventActivity             = "agent:activity"
 	// EventScheduleUpdated fires whenever scheduled_tasks changes — the agent
 	// created or cancelled one, or the engine advanced, retired or paused it —
 	// so the routines panel redraws from the database instead of polling.

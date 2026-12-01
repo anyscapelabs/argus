@@ -89,6 +89,7 @@ Section
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
+    File "${ARGUS_CODE_BINARY}"
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"

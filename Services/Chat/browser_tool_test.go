@@ -12,6 +12,7 @@ import (
 
 	"github.com/anyscapelabs/argus/Protocol"
 	"github.com/anyscapelabs/argus/Services/Browser"
+	"github.com/anyscapelabs/argus/Services/Code"
 	"github.com/anyscapelabs/argus/Services/MCPConnect"
 	"github.com/anyscapelabs/argus/Storage"
 )
@@ -65,6 +66,17 @@ func TestBrowserToolAbsentWithoutTheService(t *testing.T) {
 	// every single call.
 	if toolNames(newToolService(nil).baseToolDefs())["browser"] {
 		t.Error("browser was offered with no browser service")
+	}
+}
+
+func TestCodeDelegationIsOnlyOfferedWhenBundledServiceIsWired(t *testing.T) {
+	if toolNames(newToolService(nil).baseToolDefs())["delegate_code"] {
+		t.Fatal("delegate_code was offered without the bundled service")
+	}
+	s := newToolService(nil)
+	s.Code = &Code.Service{}
+	if !toolNames(s.baseToolDefs())["delegate_code"] {
+		t.Fatal("delegate_code was not offered with the bundled service")
 	}
 }
 

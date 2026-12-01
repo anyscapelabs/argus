@@ -1,6 +1,6 @@
 import { Browser } from '@wailsio/runtime'
 import * as AccountService from '../../../bindings/github.com/anyscapelabs/argus/Services/Account/service.js'
-import type { EntitlementsView, KeyStatusResult, SaveAccountKeyResult } from '../../../bindings/github.com/anyscapelabs/argus/Services/Shared/models.js'
+import type { DesktopSignIn, EntitlementsView, KeyStatusResult, SaveAccountKeyResult } from '../../../bindings/github.com/anyscapelabs/argus/Services/Shared/models.js'
 
 // The backend the agent pairs with. Override with VITE_ANYSCAPE_GATEWAY_URL
 // (preferred) or the deprecated VITE_ARGUS_API_URL when pointing at a
@@ -18,9 +18,9 @@ export async function getKeyStatus(): Promise<KeyStatusResult> {
   return AccountService.GetKeyStatus()
 }
 
-export async function saveKey(key: string): Promise<SaveAccountKeyResult> {
-  return AccountService.SaveKey(key)
-}
+export const beginSignIn = () => AccountService.BeginSignIn(ARGUS_API_URL)
+export const checkSignIn = AccountService.CheckSignIn
+export const cancelSignIn = AccountService.CancelSignIn
 
 export async function signOut(): Promise<SaveAccountKeyResult> {
   return AccountService.DeleteKey()
@@ -32,11 +32,15 @@ export async function entitlements(): Promise<EntitlementsView> {
 
 export async function openDashboard(path: string): Promise<void> {
   const url = `${CONSOLE_URL}${path}`.replace(/([^:])\/{2,}/g, '$1/')
+  await openExternalURL(url)
+}
+
+export async function openExternalURL(url: string): Promise<void> {
   try {
     await Browser.OpenURL(url)
   } catch {
-    window.open(url, '_blank')
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 }
 
-export type { EntitlementsView, KeyStatusResult, SaveAccountKeyResult }
+export type { DesktopSignIn, EntitlementsView, KeyStatusResult, SaveAccountKeyResult }

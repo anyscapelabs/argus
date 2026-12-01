@@ -282,6 +282,10 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 		log.Printf("chat: first-run forcing %s tool choice", req.ToolChoice.Name)
 	}
 	scheduledFire := kind == Storage.MessageKindScheduled
+	allowReaction := kind == "" && !unattended && envelope == nil
+	if !allowReaction && withTools {
+		req.Tools = withoutTool(req.Tools, reactToMessageToolDef.Name)
+	}
 	goalTurnEnabled := kind == "" && !unattended && envelope == nil && s.GoalsEnabled != nil && s.GoalsEnabled()
 	var replyTo string
 	if goalTurnEnabled {
@@ -297,6 +301,9 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	sysPrompt := BuildSystemPrompt(s.Core.DB.SQL(), agentID, systemPromptFor(profile, withTools), delegated)
 	if goalTurnEnabled && withTools {
 		sysPrompt += responsibilityPrompt
+	}
+	if allowReaction && withTools {
+		sysPrompt += reactionPrompt
 	}
 	if replyTo != "" {
 		sysPrompt += "The user is replying to a responsibility notice. Direct them to its controls; do not perform the action separately.\n"
@@ -411,6 +418,9 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	if scheduledFire {
 		ctx = Shared.WithScheduledFire(ctx)
 	}
+	if allowReaction {
+		ctx = Shared.WithReactionTarget(ctx, userID)
+	}
 	s.cancels[runID] = cancel
 	s.mu.Unlock()
 	if replyTo != "" {
@@ -493,15 +503,19 @@ func (s *Service) wakeAgent(agentID string) {
 	}
 }
 
-func withoutScheduleCreationTools(tools []Protocol.ToolDef) []Protocol.ToolDef {
+func withoutTool(tools []Protocol.ToolDef, name string) []Protocol.ToolDef {
 	out := make([]Protocol.ToolDef, 0, len(tools))
 	for _, tool := range tools {
-		if tool.Name == scheduleReminderToolDef.Name || tool.Name == createRoutineToolDef.Name {
+		if tool.Name == name {
 			continue
 		}
 		out = append(out, tool)
 	}
 	return out
+}
+
+func withoutScheduleCreationTools(tools []Protocol.ToolDef) []Protocol.ToolDef {
+	return withoutTool(withoutTool(tools, scheduleReminderToolDef.Name), createRoutineToolDef.Name)
 }
 
 func stripToolUses(blocks []Protocol.Block) []Protocol.Block {

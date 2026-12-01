@@ -44,6 +44,9 @@ func (s *Service) baseToolDefs() []Protocol.ToolDef {
 		listAgentsToolDef, messageAgentToolDef, saveAgentNoteToolDef, setMyRoleToolDef,
 		scheduleReminderToolDef, createRoutineToolDef, listScheduledToolDef, cancelScheduledToolDef,
 		writeArtifactToolDef, createSlidesToolDef, conversationReadToolDef, s.connectToolDef()}
+	if s.Code != nil {
+		defs = append(defs, delegateCodeToolDef)
+	}
 	defs = append(defs, askUserToolDef, setAgentNameToolDef, emailSendToolDef)
 	if s.Browser != nil {
 		if ok, _ := s.Browser.Available(); ok {

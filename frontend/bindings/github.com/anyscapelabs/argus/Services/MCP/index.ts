@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    Composio,
     CustomServerInput,
     Manager,
     ServerConfig,

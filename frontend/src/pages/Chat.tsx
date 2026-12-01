@@ -56,7 +56,7 @@ function NoticeBadge({ icon: Icon }: { icon: BadgeIcon }) {
 }
 
 export default function Chat({
-  source, openProfile,
+  source,
   onOpenArtifact,
   reconnect = () => {},
   agentID = 'default',
@@ -66,7 +66,6 @@ export default function Chat({
   onMessageShown,
 }: {
   source?: Link
-  openProfile?: () => void
   onOpenArtifact?: (artifactID: string) => void
   reconnect?: () => void
   agentID?: string
@@ -76,11 +75,10 @@ export default function Chat({
   onMessageShown?: () => void
 }) {
   const [rightOpen, setRightOpen] = useState(!!source)
-  const [showGoals, setShowGoals] = useState(source?.kind === 'responsibility')
   const {data: goalsEnabled} = useGoalFlag()
   const {data: responsibilities} = useGoals(agentID, goalsEnabled === true)
   const created = useMemo(() => new Set(responsibilities?.map(r => r.origin_message_id)), [responsibilities])
-  const openGoals = () => {setRightOpen(true); setShowGoals(true)}
+  const openGoals = () => setRightOpen(true)
   const {
     permission,
     decide,
@@ -329,7 +327,7 @@ export default function Chat({
             onScroll={onScroll}
             className={`fade-top flex-1 min-h-0 overflow-y-auto px-6 pb-24 [scrollbar-gutter:stable] transition-[padding] duration-200 ${voiceActive ? 'pt-24' : 'pt-14'}`}
           >
-            <div className="mx-auto flex max-w-3xl flex-col gap-3">
+            <div className="mx-auto flex max-w-4xl flex-col gap-3">
               {!isLoading && messagesError && <ErrorNotifier text={String(messagesError)} />}
               {!isLoading && send.isError && (
                 <ErrorNotifier text={(send.error as any)?.message ?? send.error} />
@@ -411,7 +409,7 @@ export default function Chat({
                   </div>
                 ) : item.msg.role === 'user' ? (
                   <div key={item.id}>
-                    <UserBubble content={item.msg.text} blocks={item.msg.blocks} />
+                    <UserBubble content={item.msg.text} blocks={item.msg.blocks} reaction={item.msg.reaction ?? null} />
                   </div>
                 ) : item.msg.error_code === 'cancelled' ? (
                   <div key={item.id} className="flex w-full flex-col items-center gap-1">
@@ -529,7 +527,7 @@ export default function Chat({
       <AnimatePresence>
         {rightOpen && (
           <Suspense fallback={null}>
-            <RightPanel key="right-panel" source={source} openProfile={openProfile} goalsEnabled={goalsEnabled} showGoals={showGoals} agentID={agentID} onClose={() => {setRightOpen(false);setShowGoals(false)}} onOpenArtifact={onOpenArtifact} />
+            <RightPanel key="right-panel" source={source} agentID={agentID} onClose={() => setRightOpen(false)} onOpenArtifact={onOpenArtifact} />
           </Suspense>
         )}
       </AnimatePresence>

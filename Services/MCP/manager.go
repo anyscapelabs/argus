@@ -49,6 +49,7 @@ type serverConn struct {
 	connectionID string
 	client       *mcp.Client
 	sess         *mcp.ClientSession
+	composio     *Composio
 	cancel       context.CancelFunc
 }
 
@@ -58,6 +59,21 @@ func New() *Manager {
 		servers:     make(map[string]*serverConn),
 		connections: make(map[string]*serverConn),
 		configs:     make(map[string]ServerConfig),
+	}
+}
+
+const ComposioServerID = "composio"
+const ComposioConnectionID = "conn_composio"
+
+// RegisterComposio exposes the router-backed Composio tool source as a normal
+// connection so the existing tool projection and access tiers apply to it.
+func (m *Manager) RegisterComposio(composio *Composio) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.connections[ComposioConnectionID] = &serverConn{
+		serverID:     ComposioServerID,
+		connectionID: ComposioConnectionID,
+		composio:     composio,
 	}
 }
 
@@ -221,6 +237,15 @@ func (m *Manager) connectLocked(ctx context.Context, cfg ServerConfig) error {
 	m.servers[cfg.ID] = sc
 
 	_ = connCtx
+	return nil
+}
+
+func (m *Manager) Composio() *Composio {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if sc := m.connections[ComposioConnectionID]; sc != nil {
+		return sc.composio
+	}
 	return nil
 }
 

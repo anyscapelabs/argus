@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { IoAdd, IoChevronDown, IoClose, IoSearch } from 'react-icons/io5'
+import { IoAdd, IoChevronDown, IoClose, IoReload, IoSearch } from 'react-icons/io5'
 import MCPConnectCard from '../components/mcp/MCPConnectCard'
 import { useIntegrationConnect, useIntegrations } from '../domains/mcp/hooks'
 import { addCustomServer, removeCustomServer, type IntegrationView } from '../domains/mcp/api'
 import type { MCPConnectRequestView } from '../domains/mcp/api'
 
 const CATEGORY_ORDER = ['Google Workspace', 'Productivity', 'Developer Tools', 'Custom']
+
+function capitalizeFirst(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1)
+}
 
 type AddForm = {
   name: string
@@ -48,7 +52,7 @@ export default function Integrations({ onManage }: { onManage?: (serverId: strin
   const [addError, setAddError] = useState('')
   const [addBusy, setAddBusy] = useState(false)
   const { data: integrations = [], isLoading } = useIntegrations()
-  const { states, connect, clear, disconnect } = useIntegrationConnect()
+  const { states, connect, clear } = useIntegrationConnect()
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -62,7 +66,7 @@ export default function Integrations({ onManage }: { onManage?: (serverId: strin
   const groups = useMemo(() => {
     const byCategory = new Map<string, IntegrationView[]>()
     for (const it of filtered) {
-      const category = it.custom ? 'Custom' : it.category || 'Other'
+      const category = it.custom ? 'Custom' : capitalizeFirst(it.category || 'Other')
       const list = byCategory.get(category) ?? []
       list.push(it)
       byCategory.set(category, list)
@@ -130,8 +134,8 @@ export default function Integrations({ onManage }: { onManage?: (serverId: strin
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-primary">
-      <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-6 pt-5">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-primary">
+      <div className="mx-auto flex w-full max-w-4xl flex-col px-6 pb-6 pt-5">
         <h1 className="text-lg font-medium text-primary">Integrations</h1>
         <div className="mt-4 flex items-center justify-between gap-3">
           <div className="inline-flex shrink-0 items-center rounded-lg border border-primary bg-secondary p-0.5">
@@ -187,9 +191,11 @@ export default function Integrations({ onManage }: { onManage?: (serverId: strin
           </div>
         </div>
 
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-6">
+        <div className="mt-4">
           {isLoading ? (
-            <div className="text-sm text-secondary">Loading integrations…</div>
+            <div className="flex min-h-40 items-center justify-center">
+              <IoReload size={24} className="animate-spin text-secondary" role="status" aria-label="Loading integrations" />
+            </div>
           ) : totalCount === 0 ? (
             <div className="text-sm text-secondary">
               {tab === 'yours' ? 'Nothing connected yet — find a connector under Discover, or add your own MCP server.' : 'No integrations found.'}
@@ -199,11 +205,11 @@ export default function Integrations({ onManage }: { onManage?: (serverId: strin
               <div key={group.category} className="mb-4">
                 <div className="mb-2 flex items-center gap-2">
                   <h2 className="text-sm font-medium text-primary">{group.category}</h2>
-                  <span className="rounded-full border border-primary bg-secondary px-2 py-1 text-sm text-secondary">
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-primary bg-secondary px-1 text-sm leading-none text-secondary">
                     {group.items.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-x-16 gap-y-1 sm:grid-cols-2">
                   {group.items.map((it) => {
                     const local = states[it.id]
                     const state = local?.state ?? (it.connected ? 'connected' : 'requested')
@@ -226,7 +232,7 @@ export default function Integrations({ onManage }: { onManage?: (serverId: strin
                           onConnect={() => void connect(it.id)}
                           onDeny={state === 'failed' ? () => clear(it.id) : undefined}
                           onCancel={() => clear(it.id)}
-                          onManage={state === 'connected' ? () => (onManage ? onManage(it.id) : void disconnect(it.id)) : undefined}
+                          onManage={state === 'connected' && onManage ? () => onManage(it.id) : undefined}
                           denyLabel="Dismiss"
                           className="max-w-none"
                         />

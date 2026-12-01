@@ -49,7 +49,7 @@ Generated bindings live in `frontend/bindings/`. If a Go service method signatur
 Argus stores different kinds of data in different places on purpose:
 
 - **SQLite** (`os.UserConfigDir()/argus/argus.db`) holds structured app state: messages, model request telemetry, memories, permissions, schedules, artifacts, MCP connections, and cached entitlements. The database opens in WAL mode with a single writer connection (`SetMaxOpenConns(1)`), and schema changes are versioned with `PRAGMA user_version` migrations.
-- **OS keyring** holds secrets: the paired account key and MCP OAuth/session tokens. The database and the frontend never see secret values.
+- **OS keyring** holds the desktop session, legacy API keys, and MCP OAuth/session tokens.
 - **Disk** holds uploaded files, generated deck exports, the browser automation profile, and the catalog cache.
 - **Memory** holds runtime-only state: active runs, live MCP sessions, open browser tabs, and pending interaction cards.
 
@@ -57,9 +57,9 @@ The full table-by-table schema, keyring refs, disk paths, and cleanup flows are 
 
 ### Account pairing, entitlements, and data isolation
 
-The account service (`Services/Account/service.go`) manages the desktop agent key. Keys are saved to and read from the OS keyring. When a key is saved or verified, Argus calls the gateway entitlements endpoint (`/api/v1/account/entitlements`), caches a successful snapshot in SQLite, and applies the provider base URL override for routed model traffic. Cached entitlements can be served offline within a grace period (7 days); auth failures clear the cache instead of reusing it.
+The account service (`Services/Account`) starts a device authorization request and polls the gateway after opening the console. Approval creates a separate desktop session. The service checks `/api/v1/account/entitlements`, isolates the account, and stores the session in the OS keyring. It caches the verified identity in SQLite and routes model traffic to the same gateway. Cached entitlements can be served offline for seven days; auth failures clear the cache.
 
-Sign-out removes the key, the cached snapshot, and the router override. When a different account is paired, `Services/Account/tenant.go` triggers tenant isolation: `Storage.PurgeAccountTables()` wipes account-scoped local data (chats, memories, artifacts, attachments, schedules, permissions, MCP bindings, skills, profiles), best-effort deletes known attachment files and MCP keyring secrets, and reseeds the required default profiles. This prevents one account's workspace from leaking into another on the same machine. Details are in [security](security.md) and the [storage reference](../reference/storage.md).
+Sign-out removes local account credentials, the cached snapshot, and the router override. When a different account signs in, `Services/Account/tenant.go` triggers tenant isolation: `Storage.PurgeAccountTables()` wipes account-scoped local data (chats, memories, artifacts, attachments, schedules, permissions, MCP bindings, skills, profiles), best-effort deletes known attachment files and MCP keyring secrets, and reseeds the required default profiles. See [security](security.md) and the [storage reference](../reference/storage.md).
 
 ## Backend services and responsibilities
 

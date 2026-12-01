@@ -139,7 +139,7 @@ export default function ChatInput({ initialFile, onFileLoaded, agentID = 'defaul
   }
 
   return (
-    <div className="mx-auto mb-2 flex w-full max-w-3xl flex-col gap-1">
+    <div className="mx-auto mb-2 flex w-full max-w-4xl flex-col gap-1">
       {files.length > 0 && (
         <div className="flex flex-wrap gap-2 px-2">
           {files.map((f, i) => (

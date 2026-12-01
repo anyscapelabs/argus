@@ -9,7 +9,7 @@ Argus uses four storage layers:
 | Layer | Purpose | Examples |
 |---|---|---|
 | SQLite | Structured, queryable app state | Messages, artifacts, schedules, permissions, profiles, MCP bindings, cached entitlements |
-| OS keyring | Secrets | Paired account key, MCP OAuth/session tokens |
+| OS keyring | Secrets | Desktop session, legacy account key, MCP OAuth/session tokens |
 | Files on disk | Large binaries, generated files, caches, profiles | Upload files, PPTX decks, browser profile, catalog cache |
 | In-memory state | Runtime-only state | Active runs, live MCP sessions, open browser tabs, pending UI interaction cards |
 
@@ -117,7 +117,7 @@ Daily cleanup prunes runs and events older than 90 days, keeping at least the la
 
 Service name: `argus` (`Keyring/keyring.go`).
 
-- **Account key:** `account/key` (paired desktop agent key).
+- **Account:** `account/session` (desktop session and issuer), `account/key` (legacy service-account key).
 - **MCP sessions/tokens:** refs such as `mcp/<serverID>/session` or connection-specific session refs; store serialized OAuth/session/token material.
 
 Secrets are never stored as plaintext in SQLite and are not exposed to the frontend.
@@ -182,7 +182,7 @@ In-memory state is rebuilt from durable stores, keyring secrets, and runtime ini
 
 ## Account sign-out and tenant change
 
-- **Sign-out:** deletes the account key from the keyring, clears cached entitlements, and removes the router provider override.
+- **Sign-out:** deletes both local account credentials, clears cached entitlements, and removes the router provider override.
 - **Different account paired:** triggers tenant isolation. `Storage.PurgeAccountTables()` wipes account-scoped data (messages, memories, artifacts, attachments rows, schedules, permissions/notices, profiles/selections, MCP bindings/connections, etc.), removes known attachment files and MCP keyring secrets, clears cached entitlements, and reseeds required default/system profiles. The router provider override is removed and the new tenant is recorded.
 
 This separation ensures account-scoped local content does not carry over to a different paired account on the same machine.

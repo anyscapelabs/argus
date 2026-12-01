@@ -1,5 +1,18 @@
 package Shared
 
+type DesktopSignIn struct {
+	VerificationURL string `json:"verificationURL"`
+	UserCode        string `json:"userCode"`
+	Interval        int    `json:"interval"`
+	ExpiresIn       int    `json:"expiresIn"`
+}
+
+type SignInPoll struct {
+	Status   string        `json:"status"`
+	Interval int           `json:"interval,omitempty"`
+	Account  *Entitlements `json:"account,omitempty"`
+}
+
 // SaveAccountKeyResult acknowledges a keyring write of the agent account key.
 type SaveAccountKeyResult struct {
 	Ok    bool         `json:"ok"`

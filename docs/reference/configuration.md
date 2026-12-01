@@ -15,8 +15,8 @@ concept docs link here instead of restating them.
 | `ARGUS_UPDATE_REPO` | backend, desktop builds | `owner/repo` the self-updater checks for releases. Useful for staging or a fork. | `anyscapelabs/argus` |
 
 Note the split between build-time and runtime: `VITE_*` values are compiled into
-the frontend bundle, but model traffic at runtime follows the gateway the key
-paired against (persisted as a provider base URL override), not the build-time
+the frontend bundle, but model traffic at runtime follows the verified account's
+gateway (persisted as a provider base URL override), not the build-time
 variable.
 
 ## Command-line flags
@@ -45,7 +45,7 @@ MCP credential resolution may also read `config/<name>.json`,
 the connector. The repo's `config/google.json` exists for development/config
 scenarios.
 
-Secrets (account key, MCP tokens/sessions) live in the OS keyring, never in
+Secrets (desktop session, legacy account key, MCP tokens/sessions) live in the OS keyring, never in
 these files. See the [storage reference](storage.md) for keyring refs.
 
 ## Toolchain

@@ -1,7 +1,6 @@
 import { Events } from '@wailsio/runtime'
 import { useQuery, useQueryClient, useMutation, type QueryClient } from '@tanstack/react-query'
 import { enabled, goals, flag } from './api'
-import { savePreference } from '../preferences/api'
 
 const flagKey = ['preferences', flag]
 
@@ -18,10 +17,6 @@ export function subscribeGoalEvents(qc: QueryClient) {
 
 export function useGoalFlag() {
   return useQuery({ queryKey: flagKey, queryFn: enabled, staleTime: Infinity })
-}
-export function useSetGoalFlag() {
-  const qc = useQueryClient()
-  return useMutation({ mutationFn: (value: boolean) => savePreference(flag, String(value)), onSuccess: (_, value) => qc.setQueryData(flagKey, value) })
 }
 export function useGoals(agent: string, active = true) {
   return useQuery({ queryKey: ['responsibilities', agent, 'list'], enabled: active, queryFn: async () => (await goals.List(agent, 'all')) ?? [] })

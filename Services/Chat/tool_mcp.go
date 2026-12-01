@@ -275,7 +275,7 @@ func runConnectMCPTool(
 	}
 	switch s.MCPConnect.Register(
 		agentID, agentName, strings.TrimSpace(input.ServerID), strings.TrimSpace(input.Label),
-		strings.TrimSpace(input.ExpectedEmail), strings.TrimSpace(input.ConnectionID), strings.TrimSpace(input.AccessLevel),
+		strings.TrimSpace(input.ExpectedEmail), strings.TrimSpace(input.ConnectionID), strings.TrimSpace(input.AccessLevel), "chat",
 	) {
 	case "shown":
 		return result("A connection card is on screen. The user must press Connect and finish sign-in in their browser. Do not say it is connected; stop and wait — the app gives you a new turn when it settles.", false)

@@ -19,6 +19,7 @@ import (
 	"github.com/anyscapelabs/argus/Router"
 	"github.com/anyscapelabs/argus/Services/Artifacts"
 	"github.com/anyscapelabs/argus/Services/Browser"
+	"github.com/anyscapelabs/argus/Services/Code"
 	"github.com/anyscapelabs/argus/Services/MCP"
 	"github.com/anyscapelabs/argus/Services/MCPConnect"
 	"github.com/anyscapelabs/argus/Services/Permission"
@@ -43,6 +44,9 @@ type Service struct {
 	// unattended routine can look but not submit. Nil means this build has no
 	// browser support, and the tool is not offered at all.
 	Browser *Browser.Service
+	// Code is the bundled specialist coding agent. It is only invoked through
+	// delegate_code, which applies a separate workspace-scoped permission gate.
+	Code *Code.Service
 
 	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc

@@ -41,6 +41,10 @@ export function CallTool(serverID: string, toolName: string, argsJSON: string): 
     return $Call.ByID(89928424, serverID, toolName, argsJSON);
 }
 
+export function Composio(): $CancellablePromise<$models.Composio | null> {
+    return $Call.ByID(91660227);
+}
+
 /**
  * Connect connects to all enabled servers.
  */

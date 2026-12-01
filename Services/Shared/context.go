@@ -9,6 +9,7 @@ import "context"
 type unattendedKey struct{}
 type scheduledFireKey struct{}
 type agentRunKey struct{}
+type reactionTargetKey struct{}
 
 type AgentRunContext struct {
 	ThreadID  string
@@ -53,6 +54,20 @@ func AgentRun(ctx context.Context) AgentRunContext {
 	}
 	run, _ := ctx.Value(agentRunKey{}).(AgentRunContext)
 	return run
+}
+
+// WithReactionTarget binds the human message a direct turn is answering. The
+// react_to_message tool uses it so the model cannot react to an arbitrary row.
+func WithReactionTarget(ctx context.Context, messageID string) context.Context {
+	return context.WithValue(ctx, reactionTargetKey{}, messageID)
+}
+
+func ReactionTarget(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(reactionTargetKey{}).(string)
+	return id
 }
 
 // accessTierCapKey caps MCP access tier for a run. "draft" clamps full→draft;
