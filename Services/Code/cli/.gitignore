@@ -1,0 +1,21 @@
+bin/
+argus
+.argus/
+.argus/checkpoints/
+*.test
+*.out
+
+.env
+.env.*
+!.env.example
+
+providers.json
+.argus/providers.json
+
+ARGUS-Code.local.json
+
+# UI
+ui/node_modules/
+ui/dist/
+ui/.turbo/
+ui/.cache/

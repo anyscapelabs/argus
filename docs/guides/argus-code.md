@@ -15,8 +15,8 @@ to the selected workspace.
 
 ## Building a desktop package
 
-The desktop build expects an Argus Code checkout next to this repository at
-`../cli`. Set `ARGUS_CODE_SOURCE` when it lives elsewhere:
+The desktop build expects an Argus Code checkout inside this repository at
+`Services/Code/cli`. Set `ARGUS_CODE_SOURCE` when it lives elsewhere:
 
 ```sh
 ARGUS_CODE_SOURCE=/path/to/argus-code task package

@@ -23,12 +23,12 @@ tasks:
     summary: Builds the bundled Argus Code sidecar
     preconditions:
       - sh: 'test -f "{{.CODE_SOURCE}}/go.mod"'
-        msg: "Argus Code source is required. Set ARGUS_CODE_SOURCE to its checkout (defaults to ../cli)."
+        msg: "Argus Code source is required. Set ARGUS_CODE_SOURCE to its checkout (defaults to Services/Code/cli)."
     cmds:
       - mkdir -p "{{.BIN_DIR}}"
       - cd "{{.CODE_SOURCE}}" && CGO_ENABLED=0 GOOS="{{.TARGET_GOOS}}" GOARCH="{{.TARGET_ARCH}}" go build -trimpath -ldflags="-s -w" -o "{{.ROOT_DIR}}/{{.SIDECAR}}" ./cmd/argus
     vars:
-      CODE_SOURCE: '{{.ARGUS_CODE_SOURCE | default "../cli"}}'
+      CODE_SOURCE: '{{.ARGUS_CODE_SOURCE | default "Services/Code/cli"}}'
       TARGET_GOOS: '{{.TARGET_GOOS | default OS}}'
       TARGET_ARCH: '{{.TARGET_ARCH | default ARCH}}'
       SIDECAR: '{{.BIN_DIR}}/argus-code{{if eq .TARGET_GOOS "windows"}}.exe{{end}}'
