@@ -171,6 +171,10 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp "{{.BIN_DIR}}/argus-code" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/argus-code"
+      - |
+        if [ -f "{{.BIN_DIR}}/argus-browser" ]; then
+          cp "{{.BIN_DIR}}/argus-browser" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/argus-browser"
+        fi
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
 

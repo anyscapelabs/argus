@@ -508,7 +508,7 @@ func liveToolCategory(name string) string {
 		return "terminal"
 	case "read_file", "write_file", "edit_file", "grep_files":
 		return "files"
-	case "web_search", "browser":
+	case "web_search", "browser", "browser_task":
 		return "web"
 	case "get_time_and_location":
 		return "time and location"

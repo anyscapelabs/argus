@@ -50,6 +50,7 @@ var toolRunners = map[string]toolRunner{
 	"write_artifact":         runWriteArtifactTool,
 	"create_slides":          runCreateSlidesToolDispatch,
 	"browser":                runBrowserTool,
+	"browser_task":           runBrowserTaskTool,
 	Permission.TerminalTool:  runTerminalTool,
 	Permission.EmailSendTool: runEmailSendTool,
 	"delegate_code":          runDelegateCodeTool,

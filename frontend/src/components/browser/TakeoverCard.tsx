@@ -3,6 +3,9 @@ import type { TakeoverRequestView, TakeoverState } from '../../domains/browser/a
 
 type Props = {
   request: TakeoverRequestView
+  // liveFrame is a base64 JPEG from the screencast. It is only present while
+  // the user is driving; before that the still screenshot stands in.
+  liveFrame?: string
   state: TakeoverState
   error?: string
   busy?: boolean
@@ -23,15 +26,19 @@ function caption(request: TakeoverRequestView, state: TakeoverState, error?: str
   return reason
 }
 
-export default function TakeoverCard({ request, state, error, busy = false, onTakeover, onDone, onDecline }: Props) {
+export default function TakeoverCard({ request, liveFrame, state, error, busy = false, onTakeover, onDone, onDecline }: Props) {
   const driving = state === 'active'
   const settled = state === 'done' || state === 'declined'
   const where = request.host || 'the page'
   return (
     <div className="flex w-full max-w-2xl flex-col items-stretch gap-3 rounded-xl border border-secondary bg-secondary p-3">
       <div className="aspect-[64/45] w-full overflow-hidden rounded-lg border border-secondary bg-tertiary">
-        {request.screenshot ? (
-          <img src={request.screenshot} alt={`${request.page_title || where} browser preview`} className="h-full w-full object-contain object-top" />
+        {liveFrame || request.screenshot ? (
+          <img
+            src={liveFrame ? `data:image/jpeg;base64,${liveFrame}` : request.screenshot}
+            alt={`${request.page_title || where} browser preview`}
+            className="h-full w-full object-contain object-top"
+          />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
             <FiGlobe size={28} className="text-secondary" />

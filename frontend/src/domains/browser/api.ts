@@ -66,3 +66,18 @@ export async function respondTakeover(
   if (res?.error) throw new Error(res.error.message)
   return res
 }
+
+// The live view of the tab the user is driving. Frames arrive as
+// `browser:screencast:frame` events; this only asks the backend to start or
+// stop producing them.
+export async function startBrowserStream(agentID: string): Promise<ActionResult> {
+  const res = await ChatService.StartBrowserStream(agentID)
+  if (res?.error) throw new Error(res.error.message)
+  return res
+}
+
+export async function stopBrowserStream(): Promise<ActionResult> {
+  const res = await ChatService.StopBrowserStream()
+  if (res?.error) throw new Error(res.error.message)
+  return res
+}

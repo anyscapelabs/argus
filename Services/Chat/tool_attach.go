@@ -51,6 +51,11 @@ func (s *Service) baseToolDefs() []Protocol.ToolDef {
 	if s.Browser != nil {
 		if ok, _ := s.Browser.Available(); ok {
 			defs = append(defs, browserToolDef)
+			// The autonomous sidecar is opt-in and may not be bundled; only
+			// advertise it when the binary is actually present.
+			if s.Browser.TaskAvailable() {
+				defs = append(defs, browserTaskToolDef)
+			}
 		}
 	}
 	return defs

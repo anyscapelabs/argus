@@ -51,6 +51,10 @@ type Service struct {
 	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc
 	agentRun map[string]string
+	// browserMu guards the one live screencast. Only the handover card starts
+	// it, and only one tab can be streamed at a time.
+	browserMu   sync.Mutex
+	browserStop func()
 
 	onboardingMu      sync.Mutex
 	onboardingRunning map[string]bool

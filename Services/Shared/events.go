@@ -42,6 +42,11 @@ const (
 	// declining — so the card redraws from events like the permission one.
 	EventTakeoverRequested = "browser:takeover:requested"
 	EventTakeoverStatus    = "browser:takeover:status"
+	// EventBrowserFrame carries one base64 JPEG frame of the live browser view;
+	// EventBrowserStream marks whether the stream is on. They exist only while
+	// the user is driving, so the card shows motion without polling.
+	EventBrowserFrame  = "browser:screencast:frame"
+	EventBrowserStream = "browser:screencast:state"
 	// EventArtifactUpdated fires whenever artifacts changes: the agent wrote or
 	// extended a document, or one was deleted. The Artifacts panel refetches on
 	// it, so a report appears the moment it is stored rather than on remount.

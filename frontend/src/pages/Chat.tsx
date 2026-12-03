@@ -88,7 +88,7 @@ export default function Chat({
   } = usePermissionFlow(agentID)
   const emailAction = useEmailActionFlow(agentID)
   const { mcpConnect, mcpState, mcpError, decide: decideMCP } = useMCPConnectFlow(agentID)
-  const { takeover, takeoverState, takeoverError, takeoverBusy, decide: decideTakeover } = useTakeoverFlow(agentID)
+  const { takeover, takeoverState, takeoverError, takeoverBusy, frame: takeoverFrame, decide: decideTakeover } = useTakeoverFlow(agentID)
   // The documents this agent has written. They come from the table, not from the
   // transcript, because a document outlives the turn that made it: a card woven
   // from tool output would have to be reconstructed from message text, and the
@@ -385,6 +385,7 @@ export default function Chat({
                     <TakeoverCard
                       key={item.id}
                       request={takeover}
+                      liveFrame={takeoverFrame}
                       state={takeoverState}
                       error={takeoverError}
                       busy={takeoverBusy}

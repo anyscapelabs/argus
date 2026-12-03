@@ -1,0 +1,2 @@
+# Pinned because browser-use's Agent/Browser API moves between minor versions.
+browser-use==0.5.11

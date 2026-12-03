@@ -5,6 +5,8 @@ import {
   asTakeoverState,
   pendingTakeovers,
   respondTakeover,
+  startBrowserStream,
+  stopBrowserStream,
   type TakeoverDecision,
   type TakeoverRequestView,
   type TakeoverState,
@@ -22,6 +24,7 @@ export function useTakeoverFlow(agentID = 'default') {
   const [takeoverState, setTakeoverState] = useState<TakeoverState>('requested')
   const [takeoverError, setTakeoverError] = useState<string>()
   const [takeoverBusy, setTakeoverBusy] = useState(false)
+  const [frame, setFrame] = useState<string | undefined>()
   const qc = useQueryClient()
   const noticesKey = ['chat', agentID, 'notices']
 
@@ -43,6 +46,11 @@ export function useTakeoverFlow(agentID = 'default') {
         setTakeover(payload)
         setTakeoverState(asTakeoverState(payload.state))
         setTakeoverError(undefined)
+      }),
+      Events.On('browser:screencast:frame', (event: any) => {
+        const payload = (event?.data ?? event) as { agent_id?: string; image?: string }
+        if (!payload?.image || (payload.agent_id && payload.agent_id !== agentID)) return
+        setFrame(payload.image)
       }),
       Events.On('browser:takeover:status', (event: any) => {
         const payload = (event?.data ?? event) as TakeoverStatus
@@ -71,6 +79,22 @@ export function useTakeoverFlow(agentID = 'default') {
     return () => unsubs.forEach((u) => u && u())
   }, [agentID, qc])
 
+  // While the user is driving, stream the live tab. The effect is keyed on the
+  // state so taking over starts it and finishing or declining stops it; the
+  // cleanup covers the card unmounting mid-stream.
+  useEffect(() => {
+    if (takeoverState !== 'active') {
+      setFrame(undefined)
+      return
+    }
+    startBrowserStream(agentID).catch(() => {
+      // No live frame is not fatal: the still screenshot stays visible.
+    })
+    return () => {
+      stopBrowserStream().catch(() => {})
+    }
+  }, [takeoverState, agentID])
+
   const decide = (decision: TakeoverDecision) => {
     if (!takeover || takeoverBusy) return
     setTakeoverBusy(true)
@@ -81,5 +105,5 @@ export function useTakeoverFlow(agentID = 'default') {
       .finally(() => setTakeoverBusy(false))
   }
 
-  return { takeover, takeoverState, takeoverError, takeoverBusy, decide }
+  return { takeover, takeoverState, takeoverError, takeoverBusy, frame, decide }
 }

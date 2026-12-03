@@ -153,6 +153,15 @@ export function SetMessageReaction(agentID: string, messageID: string, reaction:
     return $Call.ByID(3659157130, agentID, messageID, reaction);
 }
 
+/**
+ * StartBrowserStream turns on the live view of the tab the agent is driving.
+ * It is called while the user has the handover card open; frames are emitted as
+ * events so the webview never has to poll the DevTools socket.
+ */
+export function StartBrowserStream(agentID: string): $CancellablePromise<Shared$0.ActionResult> {
+    return $Call.ByID(2343613626, agentID);
+}
+
 export function Status(agentID: string): $CancellablePromise<Shared$0.AgentStatusResult> {
     return $Call.ByID(1735941344, agentID);
 }
@@ -174,6 +183,14 @@ export function Steer(agentID: string, text: string): $CancellablePromise<Shared
 
 export function Stop(runID: string): $CancellablePromise<Shared$0.ActionResult> {
     return $Call.ByID(2777455446, runID);
+}
+
+/**
+ * StopBrowserStream ends the live view. Calling it when nothing is streaming is
+ * harmless, which is what lets the card's cleanup run unconditionally.
+ */
+export function StopBrowserStream(): $CancellablePromise<Shared$0.ActionResult> {
+    return $Call.ByID(3059901554);
 }
 
 export function StopAll(): $CancellablePromise<void> {

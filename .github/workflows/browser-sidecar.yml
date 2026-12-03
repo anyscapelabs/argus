@@ -1,0 +1,43 @@
+name: Browser sidecar
+
+# browser_task is opt-in and the sidecar is a large PyInstaller bundle. Build it
+# on demand and on release tags, and upload the per-OS artifact so a release
+# step can drop it next to the app binary. This workflow is separate from the
+# main build so a sidecar packaging failure never blocks the desktop release.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: argus-browser-linux
+          - os: macos-latest
+            artifact: argus-browser-macos
+          - os: windows-latest
+            artifact: argus-browser-windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        working-directory: build/browser
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build
+        working-directory: build/browser
+        run: pyinstaller --clean --noconfirm argus-browser.spec
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/browser/dist/argus-browser*
+          if-no-files-found: error
