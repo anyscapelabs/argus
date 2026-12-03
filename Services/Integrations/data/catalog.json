@@ -6,12 +6,8 @@
     "icon": "/icons/gmail.png",
     "url": "https://gmailmcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/gmail.modify",
-        "https://www.googleapis.com/auth/gmail.compose"
-      ],
-      "probeTool": "list_labels"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "Search emails",
@@ -28,12 +24,8 @@
     "icon": "/icons/google-calendar.png",
     "url": "https://calendarmcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/calendar.events",
-        "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
-      ],
-      "probeTool": "list_calendars"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "View events",
@@ -49,11 +41,8 @@
     "icon": "/icons/google-drive.png",
     "url": "https://drivemcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/drive"
-      ],
-      "probeTool": "list_recent_files"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "Search files",
@@ -69,12 +58,8 @@
     "icon": "/icons/google-docs.png",
     "url": "https://docsmcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/documents",
-        "https://www.googleapis.com/auth/drive.readonly"
-      ],
-      "probeTool": "read_doc"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "Read documents",
@@ -89,12 +74,8 @@
     "icon": "/icons/google-sheets.png",
     "url": "https://sheetsmcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/spreadsheets",
-        "https://www.googleapis.com/auth/drive.readonly"
-      ],
-      "probeTool": "get_spreadsheet"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "Read spreadsheets",
@@ -109,11 +90,8 @@
     "icon": "/icons/google-tasks.png",
     "url": "https://tasksmcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/tasks"
-      ],
-      "probeTool": "list_tasks"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "View task lists",
@@ -167,11 +145,8 @@
     "icon": "/icons/google-slides.png",
     "url": "https://slidesmcp.googleapis.com/mcp/v1",
     "oauth": {
-      "mode": "google",
-      "scopes": [
-        "https://www.googleapis.com/auth/presentations.readonly"
-      ],
-      "probeTool": "read_presentation"
+      "mode": "composio",
+      "scopes": []
     },
     "tools": [
       "Read presentations",

@@ -54,8 +54,6 @@ jobs:
         env:
           ARGUS_GITHUB_CLIENT_ID: ${{ secrets.ARGUS_GITHUB_CLIENT_ID }}
           ARGUS_GITHUB_CLIENT_SECRET: ${{ secrets.ARGUS_GITHUB_CLIENT_SECRET }}
-          ARGUS_GOOGLE_CLIENT_ID: ${{ secrets.ARGUS_GOOGLE_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           ARGUS_PUBLIC_URL: ${{ vars.ARGUS_PUBLIC_URL }}
         run: |
           # An unset secret expands to "" and `-ldflags -X` happily bakes that in,
@@ -68,7 +66,7 @@ jobs:
               fail=1
             fi
           done
-          for v in ARGUS_GOOGLE_CLIENT_ID GOOGLE_OAUTH_CLIENT_ID ARGUS_PUBLIC_URL; do
+          for v in ARGUS_PUBLIC_URL; do
             if [ -z "${!v}" ]; then
               echo "::warning::$v is empty - the matching feature will be unavailable in this build"
             fi
@@ -89,10 +87,6 @@ jobs:
 
       - name: Generate build configuration
         env:
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-          ARGUS_GOOGLE_CLIENT_ID: ${{ secrets.ARGUS_GOOGLE_CLIENT_ID }}
-          ARGUS_GOOGLE_CLIENT_SECRET: ${{ secrets.ARGUS_GOOGLE_CLIENT_SECRET }}
           ARGUS_GITHUB_CLIENT_ID: ${{ secrets.ARGUS_GITHUB_CLIENT_ID }}
           ARGUS_GITHUB_CLIENT_SECRET: ${{ secrets.ARGUS_GITHUB_CLIENT_SECRET }}
           ARGUS_PUBLIC_URL: ${{ vars.ARGUS_PUBLIC_URL }}
@@ -250,8 +244,6 @@ jobs:
         env:
           ARGUS_GITHUB_CLIENT_ID: ${{ secrets.ARGUS_GITHUB_CLIENT_ID }}
           ARGUS_GITHUB_CLIENT_SECRET: ${{ secrets.ARGUS_GITHUB_CLIENT_SECRET }}
-          ARGUS_GOOGLE_CLIENT_ID: ${{ secrets.ARGUS_GOOGLE_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           ARGUS_PUBLIC_URL: ${{ vars.ARGUS_PUBLIC_URL }}
         run: |
           # An unset secret expands to "" and `-ldflags -X` happily bakes that in,
@@ -264,7 +256,7 @@ jobs:
               fail=1
             fi
           done
-          for v in ARGUS_GOOGLE_CLIENT_ID GOOGLE_OAUTH_CLIENT_ID ARGUS_PUBLIC_URL; do
+          for v in ARGUS_PUBLIC_URL; do
             if [ -z "${!v}" ]; then
               echo "::warning::$v is empty - the matching feature will be unavailable in this build"
             fi
@@ -306,10 +298,6 @@ jobs:
 
       - name: Generate build configuration
         env:
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-          ARGUS_GOOGLE_CLIENT_ID: ${{ secrets.ARGUS_GOOGLE_CLIENT_ID }}
-          ARGUS_GOOGLE_CLIENT_SECRET: ${{ secrets.ARGUS_GOOGLE_CLIENT_SECRET }}
           ARGUS_GITHUB_CLIENT_ID: ${{ secrets.ARGUS_GITHUB_CLIENT_ID }}
           ARGUS_GITHUB_CLIENT_SECRET: ${{ secrets.ARGUS_GITHUB_CLIENT_SECRET }}
           ARGUS_PUBLIC_URL: ${{ vars.ARGUS_PUBLIC_URL }}
@@ -440,8 +428,6 @@ jobs:
         env:
           ARGUS_GITHUB_CLIENT_ID: ${{ secrets.ARGUS_GITHUB_CLIENT_ID }}
           ARGUS_GITHUB_CLIENT_SECRET: ${{ secrets.ARGUS_GITHUB_CLIENT_SECRET }}
-          ARGUS_GOOGLE_CLIENT_ID: ${{ secrets.ARGUS_GOOGLE_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           ARGUS_PUBLIC_URL: ${{ vars.ARGUS_PUBLIC_URL }}
         run: |
           # An unset secret expands to "" and `-ldflags -X` happily bakes that in,
@@ -454,7 +440,7 @@ jobs:
               fail=1
             fi
           done
-          for v in ARGUS_GOOGLE_CLIENT_ID GOOGLE_OAUTH_CLIENT_ID ARGUS_PUBLIC_URL; do
+          for v in ARGUS_PUBLIC_URL; do
             if [ -z "${!v}" ]; then
               echo "::warning::$v is empty - the matching feature will be unavailable in this build"
             fi
@@ -475,10 +461,6 @@ jobs:
 
       - name: Generate build configuration
         env:
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-          ARGUS_GOOGLE_CLIENT_ID: ${{ secrets.ARGUS_GOOGLE_CLIENT_ID }}
-          ARGUS_GOOGLE_CLIENT_SECRET: ${{ secrets.ARGUS_GOOGLE_CLIENT_SECRET }}
           ARGUS_GITHUB_CLIENT_ID: ${{ secrets.ARGUS_GITHUB_CLIENT_ID }}
           ARGUS_GITHUB_CLIENT_SECRET: ${{ secrets.ARGUS_GITHUB_CLIENT_SECRET }}
           ARGUS_PUBLIC_URL: ${{ vars.ARGUS_PUBLIC_URL }}

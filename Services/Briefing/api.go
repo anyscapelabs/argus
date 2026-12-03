@@ -1,6 +1,7 @@
 package Briefing
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -182,7 +183,23 @@ func (s *Service) Settings() (SettingsView, error) {
 		v.NextAt = n.UnixMilli()
 	}
 	v.Connected, e = Storage.RespIDs(q, `SELECT DISTINCT server_id FROM mcp_connections WHERE status='connected' AND server_id IN ('gmail','google-calendar') ORDER BY server_id`)
-	return v, e
+	if e != nil {
+		return v, e
+	}
+	if s.mcp != nil {
+		if client := s.mcp.Composio(); client != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			for _, id := range []string{"gmail", "google-calendar"} {
+				if ok, err := client.Connected(ctx, id); err == nil && ok {
+					v.Connected = append(v.Connected, id)
+				}
+			}
+		}
+	}
+	slices.Sort(v.Connected)
+	v.Connected = slices.Compact(v.Connected)
+	return v, nil
 }
 
 // Both the evidence and the proposed operation come from the saved briefing;

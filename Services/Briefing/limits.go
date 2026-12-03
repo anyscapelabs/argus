@@ -6,8 +6,6 @@ import "time"
 
 const (
 	manualLimit    = 3
-	catchUpHour    = 14
-	offlineGrace   = 2 * time.Hour
 	sourceTimeout  = 15 * time.Second
 	collectTimeout = 45 * time.Second
 	maxEmails      = 50

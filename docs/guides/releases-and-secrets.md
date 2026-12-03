@@ -21,7 +21,7 @@ and rotate it if it is ever leaked.
 | `SKILLS_SIGNING_KEY` | `publish-skills.yml` signs `index.json` | No — public key only |
 | `MACOS_CERTIFICATE_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY`, `MACOS_NOTARY_*` | `build.yml` macOS job: keychain import, `codesign`, `notarytool` | No — runner temp keychain, deleted after |
 | `WINDOWS_CERTIFICATE_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD` | `build.yml` Windows job: `$RUNNER_TEMP/argus-signing.pfx`, `signtool` | No — file removed after signing |
-| `ARGUS_GOOGLE_CLIENT_ID`, `ARGUS_GOOGLE_CLIENT_SECRET`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `ARGUS_GITHUB_CLIENT_ID`, `ARGUS_GITHUB_CLIENT_SECRET` | `build.yml` compiles them into `Services/Shared.Build*` with `-ldflags -X` | Yes, via ldflags — see caveat above |
+| `ARGUS_GITHUB_CLIENT_ID`, `ARGUS_GITHUB_CLIENT_SECRET` | `build.yml` compiles them into `Services/Shared.Build*` with `-ldflags -X` | Yes, via ldflags — see caveat above |
 | `ANYSCAPE_GATEWAY_URL`, `ANYSCAPE_CONSOLE_URL`, `ARGUS_PUBLIC_URL` | GitHub variables → frontend `VITE_*` env and `Shared.ConfigValue("ARGUS_PUBLIC_URL")` | Yes — public URLs |
 | `GITHUB_TOKEN` | `release` job uploads assets via `softprops/action-gh-release` | No — provided automatically by Actions |
 | User's `argus_pk_` service key | Runtime, stored in the OS keyring (`Keyring/keyring.go`) | No — pasted by the user after install |

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anyscapelabs/argus/Services/Chat"
+	"github.com/anyscapelabs/argus/Services/MCP"
 	"github.com/anyscapelabs/argus/Services/Scheduler/wake"
 	"github.com/anyscapelabs/argus/Services/Shared"
 	"github.com/anyscapelabs/argus/Storage"
@@ -24,22 +25,23 @@ type flight struct {
 	cancel    context.CancelFunc
 }
 type Service struct {
-	core                *Shared.Core
-	chat                *Chat.Service
-	turn                Chat.ModelTurn
-	now                 func() time.Time
-	online              *wake.Online
-	poke                *wake.Poke
-	ctx                 context.Context
-	stop                context.CancelFunc
-	wg                  sync.WaitGroup
-	tenant              sync.RWMutex
-	draining            atomic.Bool
-	mu                  sync.Mutex
-	running             map[string]flight
-	lastPrune, lastPoll time.Time
-	mailClient          func(context.Context, string) (*http.Client, error)
-	sendEmail           func(context.Context, Storage.Action, Chat.ApprovalEmail) error
+	core                              *Shared.Core
+	chat                              *Chat.Service
+	turn                              Chat.ModelTurn
+	now                               func() time.Time
+	online                            *wake.Online
+	poke                              *wake.Poke
+	ctx                               context.Context
+	stop                              context.CancelFunc
+	wg                                sync.WaitGroup
+	tenant                            sync.RWMutex
+	draining                          atomic.Bool
+	mu                                sync.Mutex
+	running                           map[string]flight
+	lastPrune, lastPoll, lastComposio time.Time
+	mailClient                        func(context.Context, string) (*http.Client, error)
+	composio                          func() *MCP.Composio
+	sendEmail                         func(context.Context, Storage.Action, Chat.ApprovalEmail) error
 }
 
 func New(core *Shared.Core, chat *Chat.Service) *Service {

@@ -195,16 +195,15 @@ func (s *Service) tick(ctx context.Context) (time.Duration, error) {
 		return wake.MaxSleep, e
 	}
 	if id == "" && !now.Before(fire) {
-		kind := "scheduled"
-		if now.Sub(fire) >= time.Minute {
-			kind = "catch_up"
-		}
-		late := kind == "catch_up" && now.Hour() >= catchUpHour
-		online := !late && s.online.Check()
-		if !late && !online && now.Before(fire.Add(offlineGrace)) {
+		// A missed occurrence is owed to the user, no matter how late they come
+		// back. Wait for connectivity instead of generating from stale local
+		// evidence: the moment the probe succeeds, this same tick generates and
+		// delivers the briefing. Nothing is ever skipped as "past cutoff".
+		if !s.online.Check() {
 			return wake.OfflineRetry, s.rememberNext(fire)
 		}
-		if !online && !late {
+		kind := "scheduled"
+		if now.Sub(fire) >= time.Minute {
 			kind = "catch_up"
 		}
 		b, ok, err := s.claim(fire, kind, now)
@@ -212,23 +211,15 @@ func (s *Service) tick(ctx context.Context) (time.Duration, error) {
 			return wake.MaxSleep, err
 		}
 		if ok {
-			if late {
-				_, err = q.Exec(`UPDATE daily_briefings SET status='skipped',skip_reason='past_cutoff',generated_at=? WHERE id=?`, now.UnixMilli(), b.ID)
-				s.changed(b.ID)
-			} else {
-				err = s.generate(ctx, b, p, online)
-			}
-			if err != nil {
+			if err = s.generate(ctx, b, p, true); err != nil {
 				return wake.MaxSleep, err
 			}
 		}
 		id = b.ID
 	}
 	if id != "" && !now.Before(fire) {
-		if now.Hour() < catchUpHour || now.Sub(fire) < time.Minute {
-			if e = s.deliver(id, now); e != nil {
-				return wake.MaxSleep, e
-			}
+		if e = s.deliver(id, now); e != nil {
+			return wake.MaxSleep, e
 		}
 		fire, e = p.next(fire)
 		if e != nil {

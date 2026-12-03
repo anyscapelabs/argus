@@ -15,10 +15,6 @@ var fields = []struct {
 	env   string
 	field string
 }{
-	{"GOOGLE_OAUTH_CLIENT_ID", "BuildGoogleOAuthClientID"},
-	{"GOOGLE_OAUTH_CLIENT_SECRET", "BuildGoogleOAuthClientSecret"},
-	{"ARGUS_GOOGLE_CLIENT_ID", "BuildArgusGoogleClientID"},
-	{"ARGUS_GOOGLE_CLIENT_SECRET", "BuildArgusGoogleClientSecret"},
 	{"ARGUS_GITHUB_CLIENT_ID", "BuildGithubClientID"},
 	{"ARGUS_GITHUB_CLIENT_SECRET", "BuildGithubClientSecret"},
 	{"ARGUS_PUBLIC_URL", "BuildPublicURL"},

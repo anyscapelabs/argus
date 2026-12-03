@@ -331,11 +331,20 @@ func (s *Service) executeEmailSend(
 	conn Storage.MCPConnection,
 	to, cc []string, subject, body string,
 ) emailOutcome {
+	// Google is Composio-only. There is no device-held Gmail token to refresh,
+	// so a send must go through the router's Composio proxy; the native path
+	// below exists only for accounts that still have a local OAuth grant.
+	if composio := s.composioGmail(conn); composio != nil {
+		return s.executeComposioEmailSend(ctx, db, action, to, cc, subject, body, composio)
+	}
 	client, err := MCP.GoogleHTTPClient(ctx, conn.ServerID, conn.ID)
 	if err != nil {
+		// No Composio proxy and no usable local grant. The old wording claimed
+		// the session "expired", which was wrong for Composio-only installs;
+		// say what the user can actually do.
 		outcome := emailOutcome{
 			status:  "failed",
-			message: "the Gmail session needs to be signed in again",
+			message: "Gmail is not connected on this device; connect it in Integrations and try again",
 			isError: true,
 		}
 		outcome.modelResult = emailFailedResult(action.ID, outcome.message)
@@ -390,6 +399,101 @@ func (s *Service) executeEmailSend(
 	}
 
 	return s.reconcileEmailSend(ctx, db, action, api, draftID, err)
+}
+
+// composioGmail returns the proxy when this connection is a Google mailbox
+// managed by Composio rather than by a local OAuth grant.
+func (s *Service) composioGmail(conn Storage.MCPConnection) *MCP.Composio {
+	if s.MCP == nil {
+		return nil
+	}
+	server := strings.ToLower(strings.TrimSpace(conn.ServerID))
+	if server != "gmail" && server != "google" && server != "googlesuper" {
+		return nil
+	}
+	return s.MCP.Composio()
+}
+
+// executeComposioEmailSend sends through GMAIL_SEND_EMAIL. Composio reports a
+// definite success or a definite error for each call, but a transport failure
+// is ambiguous, so anything that is not a clean success is recorded as unknown
+// rather than failed: telling the user an email failed when it may have left is
+// worse than asking them to check Sent.
+func (s *Service) executeComposioEmailSend(
+	ctx context.Context,
+	db *sql.DB,
+	action Storage.Action,
+	to, cc []string,
+	subject, body string,
+	composio *MCP.Composio,
+) emailOutcome {
+	args := map[string]any{
+		"subject":           subject,
+		"body":              body,
+		"is_html":           false,
+		"include_signature": false,
+	}
+	if len(to) > 0 {
+		args["recipient_email"] = to[0]
+		if len(to) > 1 {
+			args["extra_recipients"] = to[1:]
+		}
+	}
+	if len(cc) > 0 {
+		args["cc"] = cc
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		outcome := emailOutcome{status: "failed", message: "the email request could not be encoded", isError: true}
+		outcome.modelResult = emailFailedResult(action.ID, outcome.message)
+		_ = Storage.SetActionStatus(db, action.ID, outcome.status)
+		return outcome
+	}
+	raw, err := composio.CallTool(ctx, "GMAIL_SEND_EMAIL", string(encoded))
+	if err != nil {
+		_ = Storage.SetActionStatus(db, action.ID, "unknown")
+		return emailOutcome{
+			status:  "unknown",
+			message: fmt.Sprintf("the Composio Gmail send did not return a confirmed success: %s", err),
+			isError: true,
+			modelResult: fmt.Sprintf(
+				"EMAIL SEND UNCONFIRMED (action %s): the Composio Gmail send errored (%s) and the result is not "+
+					"confirmed. Do NOT tell the user it was sent or that it failed; ask them to check Sent. "+
+					"Do not resend unless they ask after checking.", action.ID, err),
+		}
+	}
+	var payload struct {
+		ID         string `json:"id"`
+		MessageID  string `json:"message_id"`
+		MessageID2 string `json:"messageId"`
+		ThreadID   string `json:"thread_id"`
+		ThreadID2  string `json:"threadId"`
+	}
+	_ = json.Unmarshal([]byte(raw), &payload)
+	msgID := payload.MessageID
+	if msgID == "" {
+		msgID = payload.MessageID2
+	}
+	if msgID == "" {
+		msgID = payload.ID
+	}
+	threadID := payload.ThreadID
+	if threadID == "" {
+		threadID = payload.ThreadID2
+	}
+	receiptJSON, _ := json.Marshal(map[string]string{"transport": "composio"})
+	if err := Storage.RecordActionReceipt(db, Storage.ActionReceipt{
+		ActionID: action.ID, MessageID: msgID, ThreadID: threadID, ReceiptJSON: string(receiptJSON),
+	}); err != nil {
+		return missingReceipt(db, action.ID)
+	}
+	_ = Storage.SetActionStatus(db, action.ID, "succeeded")
+	return emailOutcome{
+		status: "succeeded",
+		modelResult: fmt.Sprintf(
+			"EMAIL SEND SUCCEEDED (action %s): Composio Gmail confirmed the message was sent, message id %s, thread id %s. "+
+				"You may tell the user it was sent.", action.ID, msgID, threadID),
+	}
 }
 
 // reconcileEmailSend resolves an ambiguous send against Google's own state.

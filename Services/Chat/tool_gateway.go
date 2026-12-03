@@ -193,6 +193,30 @@ func (s *Service) readSkillGateway(agentID string, discovered map[string]bool, a
 	for _, c := range doc.Meta.Connectors {
 		connSet[c] = true
 	}
+	// Composio projects every toolkit tool under the shared `composio__` prefix,
+	// so a connector such as "google-calendar" must also match the tool's own
+	// family slug (GOOGLECALENDAR_..., GOOGLE_CALENDAR_...).
+	composioFamily := func(toolName, connector string) bool {
+		const composioPrefix = "composio__"
+		if !strings.HasPrefix(toolName, composioPrefix) {
+			return false
+		}
+		slug := strings.ToUpper(strings.TrimPrefix(toolName, composioPrefix))
+		normalized := strings.ToUpper(normalizeMCPPrefix(connector))
+		if normalized == "" {
+			return false
+		}
+		variants := []string{normalized}
+		if compact := strings.ReplaceAll(normalized, "_", ""); compact != normalized {
+			variants = append(variants, compact)
+		}
+		for _, variant := range variants {
+			if slug == variant || strings.HasPrefix(slug, variant+"_") {
+				return true
+			}
+		}
+		return false
+	}
 	for _, def := range s.liveToolCatalog(agentID, false, true) {
 		if allowedSet[def.Name] {
 			unlocked = append(unlocked, def)
@@ -202,7 +226,8 @@ func (s *Service) readSkillGateway(agentID string, discovered map[string]bool, a
 		for c := range connSet {
 			prefix := normalizeMCPPrefix(c)
 			if strings.HasPrefix(def.Name, prefix+"__") ||
-				(strings.HasPrefix(def.Name, prefix+"_") && strings.Contains(def.Name, "__")) {
+				(strings.HasPrefix(def.Name, prefix+"_") && strings.Contains(def.Name, "__")) ||
+				composioFamily(def.Name, c) {
 				unlocked = append(unlocked, def)
 				discovered[def.Name] = true
 				break
@@ -215,7 +240,21 @@ func (s *Service) readSkillGateway(agentID string, discovered map[string]bool, a
 			fmt.Fprintf(&b, "- `%s`: %s\n  input_schema: %s\n", def.Name, def.Description, string(def.Schema))
 		}
 	} else if len(doc.Meta.Connectors) > 0 {
-		fmt.Fprintf(&b, "\n\nNote: Connector(s) [%s] are not currently connected. Call connect_mcp first if needed.\n", strings.Join(doc.Meta.Connectors, ", "))
+		connected := s.connectedServerSet(agentID)
+		var missing, live []string
+		for _, c := range doc.Meta.Connectors {
+			if connected[c] {
+				live = append(live, c)
+			} else {
+				missing = append(missing, c)
+			}
+		}
+		if len(missing) > 0 {
+			fmt.Fprintf(&b, "\n\nNote: Connector(s) [%s] are not currently connected. Call connect_mcp first if needed.\n", strings.Join(missing, ", "))
+		}
+		if len(live) > 0 {
+			fmt.Fprintf(&b, "\n\nNote: Connector(s) [%s] are connected, but no live tool schema was unlocked for this skill. Call search_tools for the exact tool name, then invoke_tool.\n", strings.Join(live, ", "))
+		}
 	}
 	return Shared.LiveToolResult{Output: b.String()}
 }

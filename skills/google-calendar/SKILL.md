@@ -4,13 +4,15 @@
 
 # Google Calendar Workflow
 
-All Google Calendar tools are prefixed `google_calendar__`.
+Google Calendar is provided through Composio. Live tools appear as `composio__<SLUG>` (for example `composio__GOOGLECALENDAR_EVENTS_LIST` and `composio__GOOGLECALENDAR_CREATE_EVENT`). These are examples, not an exhaustive list: call `search_tools` first to get the exact live tool name and input schema, then call `invoke_tool` with that name and an `arguments_json` object matching the schema.
 
 ## Standard Chains
-1. **Check Clock & Timezone First**: Always call `get_time_and_location` before resolving relative dates ("tomorrow", "next Friday", "this afternoon").
-2. **List / Check Availability**: Call `google_calendar__list_events` with `calendarId: "primary"` and ISO-8601 `timeMin` / `timeMax` bounds (include timezone offset).
-3. **Create Event**: Call `google_calendar__create_event` with `calendarId: "primary"`, `summary`, `start`, and `end` in RFC3339 format.
-4. **Update / Cancel Event**: First list events in the target time window to obtain the exact `eventId`, then call `google_calendar__update_event` or `google_calendar__delete_event`.
+1. **Check Clock & Timezone First**: Call `get_time_and_location` before resolving relative dates ("tomorrow", "next Friday", "this afternoon").
+2. **List / Check Availability**: Call `search_tools` for "list calendar events", then `invoke_tool` the matching tool (for example `composio__GOOGLECALENDAR_EVENTS_LIST`) with `calendarId: "primary"` and RFC3339 `timeMin` / `timeMax` bounds.
+3. **Create Event**: Call `search_tools` for "create calendar event", then `invoke_tool` the matching tool (for example `composio__GOOGLECALENDAR_CREATE_EVENT`) with `calendarId: "primary"`, `summary`, and `start` / `end` using the shape the live schema requires.
+4. **Update / Delete Event**: First list events in the target window to obtain the exact event id, then invoke the update or delete tool returned by `search_tools` with that id.
 
 ## Gotchas
-- Always include the user's local timezone offset in RFC3339 timestamps (e.g. `2026-11-13T15:00:00+02:00`), never bare dates for timed meetings.
+- Use the live schema from `search_tools`: Composio may expect `start` / `end` as objects with `dateTime` and `timeZone` for timed events, or `date` for all-day events.
+- Include the user's timezone explicitly (`timeZone` or an RFC3339 offset such as `2026-11-13T15:00:00+02:00`); never pass a bare date for a timed meeting.
+- Attendees and notifications depend on the account's permissions and the tool's attendee / `sendUpdates` fields; confirm with the live schema and do not promise that invitations were delivered.
