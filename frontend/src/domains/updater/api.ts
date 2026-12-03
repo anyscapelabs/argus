@@ -9,7 +9,7 @@ export type { Status, StatusResult, UpdateResult }
 
 // Shown until the backend answers (and in builds without an updater), so the
 // version label never renders empty.
-export const FALLBACK_VERSION = '0.1.0'
+export const FALLBACK_VERSION = '0.1.2'
 
 // The backend caches the last check, so this is instant and never blocks the
 // page on the network.
@@ -20,6 +20,16 @@ export async function getUpdateStatus(): Promise<Status> {
 }
 
 // Forces a fresh lookup against the release feed.
+// The silent-install preference. Defaults to on when the backend has never
+// stored it, matching autoUpdateEnabled on the Go side.
+export async function getAutoUpdate(): Promise<boolean> {
+  return UpdaterService.AutoUpdate()
+}
+
+export async function setAutoUpdate(enabled: boolean): Promise<void> {
+  await UpdaterService.SetAutoUpdate(enabled)
+}
+
 export async function checkForUpdate(): Promise<Status> {
   const res = await UpdaterService.Check()
   if (res?.error) throw new Error(res.error.message)

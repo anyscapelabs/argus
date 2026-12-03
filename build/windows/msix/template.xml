@@ -17,7 +17,7 @@
         PackageDisplayName="Argus Agent"
         PublisherName="CN=Anyscape Labs PLC"
         PublisherDisplayName="Anyscape Labs PLC"
-        Version="0.1.6.0"
+        Version="0.1.7.0"
         PackageDescription="Your AI Pro Active Teammate">
         <Capabilities>
             <Capability Name="runFullTrust" />

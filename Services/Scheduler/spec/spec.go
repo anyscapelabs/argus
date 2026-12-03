@@ -93,14 +93,14 @@ func (s Schedule) Validate() error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("unknown frequency %q", s.Freq)
+		return fmt.Errorf("unknown freq %q; use daily, weekdays, weekly, monthly, or interval (not %q)", s.Freq, s.Freq)
 	}
 }
 
 func (s Schedule) hourMinute() (int, int, error) {
 	parts := strings.Split(strings.TrimSpace(s.Time), ":")
 	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf(`time %q is not HH:MM`, s.Time)
+		return 0, 0, fmt.Errorf(`time %q is not HH:MM (repeating schedules need an HH:MM local time; freq=interval uses every_minutes instead and needs no time)`, s.Time)
 	}
 	h, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
 	m, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))

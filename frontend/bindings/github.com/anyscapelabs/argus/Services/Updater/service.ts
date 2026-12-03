@@ -17,6 +17,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AutoUpdate reports whether new releases install automatically when idle.
+ */
+export function AutoUpdate(): $CancellablePromise<boolean> {
+    return $Call.ByID(262268171);
+}
+
+/**
  * Check asks the release feed for the newest build and reports whether it is
  * newer than the running one. It is what the "Check for update" button calls;
  * the background loop runs the same code on a timer.
@@ -33,6 +40,14 @@ export function Check(): $CancellablePromise<$models.StatusResult> {
  */
 export function Install(): $CancellablePromise<$models.UpdateResult> {
     return $Call.ByID(3179637340);
+}
+
+/**
+ * SetAutoUpdate persists the silent-update preference. Disabling it leaves the
+ * manual Check/Install flow untouched.
+ */
+export function SetAutoUpdate(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2138214269, enabled);
 }
 
 /**

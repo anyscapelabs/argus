@@ -24,10 +24,10 @@ import (
 )
 
 // Version is the running build's version, without the conventional "v" tag
-// prefix. Release builds overwrite it from the git tag
-// (-ldflags "-X github.com/anyscapelabs/argus/Services/Updater.Version=0.2.0");
-// a development build reports the version in build/config.yml.
-var Version = "0.1.0"
+// prefix. Release builds overwrite it from the git tag through
+// build/stamp-version.sh, which generates Services/Updater/version_stamped.go.
+// The default here is only for a development build that was never stamped.
+var Version = "0.1.2"
 
 const (
 	// checkOnStartupDelay lets boot settle (database, catalog, MCP) before the
@@ -49,6 +49,16 @@ const (
 	// StateUpToDate is the Install state reported when there is nothing newer
 	// to install, so the caller can leave the page as it is.
 	StateUpToDate = "up_to_date"
+
+	// autoIdlePoll is how often the auto-installer re-checks whether the app
+	// went idle after finding an update. A restart waits for the current turn
+	// to finish rather than interrupting it.
+	autoIdlePoll = 15 * time.Second
+	// autoIdleWait caps how long an update waits for an idle window; after
+	// this the next scheduled check retries.
+	autoIdleWait = 30 * time.Minute
+	// autoUpdateSetting disables silent installs when set to "false".
+	autoUpdateSetting = "updates.auto"
 )
 
 // Service is the bound updater surface. Updater is app.Updater, injected from
@@ -62,7 +72,12 @@ type Service struct {
 	status     Status
 	checking   bool
 	installing bool
+	autoQueued bool
 	cancel     context.CancelFunc
+
+	// Idle reports whether the app is safe to restart right now. main.go wires
+	// it to the chat/browser state; a nil Idle means always idle (headless).
+	Idle func() bool
 }
 
 // Status is the "This App" page's state: the version running, what the last
@@ -222,6 +237,7 @@ func (s *Service) check(parent context.Context) StatusResult {
 	}
 	if rel != nil {
 		s.Core.EmitEvent(Shared.EventUpdatesAvailable, status)
+		s.queueAutoInstall()
 	}
 	return StatusResult{Status: status}
 }
@@ -295,6 +311,92 @@ func (s *Service) endInstall() {
 	s.mu.Lock()
 	s.installing = false
 	s.mu.Unlock()
+}
+
+// AutoUpdate reports whether new releases install automatically when idle.
+func (s *Service) AutoUpdate() bool {
+	return s.autoUpdateEnabled()
+}
+
+// SetAutoUpdate persists the silent-update preference. Disabling it leaves the
+// manual Check/Install flow untouched.
+func (s *Service) SetAutoUpdate(enabled bool) error {
+	if s.Core == nil || s.Core.DB == nil {
+		return nil
+	}
+	value := "true"
+	if !enabled {
+		value = "false"
+	}
+	return s.Core.DB.SetAppSetting(autoUpdateSetting, value)
+}
+
+// autoUpdateEnabled reads the silent-update setting. It defaults to on: a new
+// release should land without the user watching the settings page.
+func (s *Service) autoUpdateEnabled() bool {
+	if s.Core == nil || s.Core.DB == nil {
+		return true
+	}
+	value, found, err := s.Core.DB.GetAppSetting(autoUpdateSetting)
+	if err != nil || !found {
+		return true
+	}
+	return value != "false"
+}
+
+// idle reports whether a restart is safe. A nil hook means nothing is running.
+func (s *Service) idle() bool {
+	return s.Idle == nil || s.Idle()
+}
+
+// queueAutoInstall starts at most one background installer after a check
+// finds a newer release. It waits for an idle window so an update never
+// interrupts a model run or a browser task.
+func (s *Service) queueAutoInstall() {
+	if s.Updater == nil || !s.autoUpdateEnabled() {
+		return
+	}
+	s.mu.Lock()
+	if s.autoQueued || s.installing {
+		s.mu.Unlock()
+		return
+	}
+	s.autoQueued = true
+	s.mu.Unlock()
+	go s.autoInstall()
+}
+
+func (s *Service) autoInstall() {
+	defer func() {
+		s.mu.Lock()
+		s.autoQueued = false
+		s.mu.Unlock()
+	}()
+	deadline := time.Now().Add(autoIdleWait)
+	ticker := time.NewTicker(autoIdlePoll)
+	defer ticker.Stop()
+	for {
+		if time.Now().After(deadline) {
+			log.Printf("updater: no idle window for the pending update; retrying on the next check")
+			return
+		}
+		if !s.idle() {
+			<-ticker.C
+			continue
+		}
+		s.mu.Lock()
+		available := s.status.Available
+		s.mu.Unlock()
+		if !available {
+			return
+		}
+		log.Printf("updater: installing %s in the background", s.snapshot().Latest)
+		res := s.Install()
+		if res.Error != nil {
+			log.Printf("updater: background install failed: %s", res.Error.Message)
+		}
+		return
+	}
 }
 
 func unavailableError() *Shared.ActionError {

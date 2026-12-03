@@ -1,11 +1,19 @@
 import { GoArrowUpRight, GoSync } from 'react-icons/go'
 import { FALLBACK_VERSION } from '../domains/updater/api'
-import { useCheckForUpdate, useInstallUpdate, useUpdateStatus } from '../domains/updater/hooks'
+import {
+  useAutoUpdate,
+  useCheckForUpdate,
+  useInstallUpdate,
+  useSetAutoUpdate,
+  useUpdateStatus,
+} from '../domains/updater/hooks'
 
 export default function Updates() {
   const { data: status } = useUpdateStatus()
   const check = useCheckForUpdate()
   const update = useInstallUpdate()
+  const auto = useAutoUpdate()
+  const setAuto = useSetAutoUpdate()
   const version = status?.current || FALLBACK_VERSION
   const hasUpdate = status?.available ?? false
   const restarting = update.isSuccess && update.data?.state === 'restarting'
@@ -52,6 +60,31 @@ export default function Updates() {
             {update.error?.message || check.error?.message}
           </p>
         )}
+        <div className="mt-2 flex items-center justify-between gap-4 rounded-lg border border-primary p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-primary">Install updates automatically</p>
+            <p className="mt-0.5 text-xs text-secondary">
+              New versions install and restart Argus when no agent is running.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={auto.data ?? true}
+            aria-label="Install updates automatically"
+            disabled={auto.isLoading || setAuto.isPending}
+            onClick={() => setAuto.mutate(!(auto.data ?? true))}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              (auto.data ?? true) ? 'bg-accent' : 'bg-neutral-300 dark:bg-neutral-700'
+            }`}
+          >
+            <span
+              className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                (auto.data ?? true) ? 'translate-x-5' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
         <h2 className="mt-6 text-lg text-primary">Help</h2>
         <div className="mt-2 overflow-hidden rounded-lg border border-primary">
           <button type="button" className="flex w-full items-center justify-between px-4 py-3 text-left text-sm text-primary hover:bg-hover-primary">

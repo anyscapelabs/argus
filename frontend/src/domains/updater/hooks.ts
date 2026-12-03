@@ -4,8 +4,10 @@ import { Events } from '@wailsio/runtime'
 import {
   FALLBACK_VERSION,
   checkForUpdate,
+  getAutoUpdate,
   getUpdateStatus,
   installUpdate,
+  setAutoUpdate,
   type Status,
 } from './api'
 
@@ -36,6 +38,18 @@ export function useCheckForUpdate() {
   return useMutation({
     mutationFn: checkForUpdate,
     onSuccess: (status) => qc.setQueryData(STATUS_KEY, status),
+  })
+}
+
+export function useAutoUpdate() {
+  return useQuery({ queryKey: ['updater', 'auto'], queryFn: getAutoUpdate, staleTime: 60_000 })
+}
+
+export function useSetAutoUpdate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: setAutoUpdate,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['updater', 'auto'] }),
   })
 }
 

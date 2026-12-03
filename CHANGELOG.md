@@ -1,3 +1,151 @@
+# Releases 0.1.3 – 0.1.7
+
+_All work landed since V0.1.2. Each feature shipped in the version listed under Release split._
+
+## Proactive assistant
+
+Argus now has a propose-first layer for background work. Nothing is applied without an explicit approval unless the user turns on that surface's auto switch, and every applied action records how to undo itself.
+
+### Proactive Queue
+
+- New `Proactive` service: durable proposals with `proposed`, `applied`, `dismissed`, `undone` and `failed` states.
+- Bound queue APIs: list, approve, dismiss and undo. Approve runs the registered applier once and stores its inverse; undo reverses an applied action.
+- Proposals surface as in-chat notices as well as cards in the Assistant settings page.
+- New `proactive_actions` table (migration 29) and tenant purge coverage.
+
+### File Organizer
+
+- New `Organizer` service watches a configurable root with `fsnotify`, waits for writes to settle, and proposes a destination by file category.
+- Approving a move is reversible with one undo; the auto switch applies moves directly while still recording the inverse.
+- Watcher is idempotent and starts/stops when the setting changes.
+
+### Zero-Inbox Agent
+
+- New `Inbox` service reads Gmail metadata through Composio and proposes archive, trash, label and draft actions.
+- It never sends mail, never permanently deletes, and leaves ambiguous messages alone.
+- Rules run first; the model is only asked when the rules are unsure. Seen proposals are tracked in observations so the same mail is not proposed twice.
+- 30-minute background loop, a first pass shortly after launch, and an on-demand "Check now" action.
+
+### Learned Routines and Smart Reminders
+
+- New `Routines` service mines the last 28 days of local history for repeated work (at least three occurrences on two different dates) and proposes a routine.
+- It also reads recent assistant commitments and proposes a reminder when the assistant promised follow-up.
+- Approving a proposal creates a responsibility through `Responsibility.CreateProposed`, so the user's approval is the authorization and no interactive turn is needed.
+- Six-hour background loop plus on-demand checks.
+
+### Assistant Settings Page
+
+- New **Assistant** tab with switches for file organizing, inbox triage, learned routines and smart reminders.
+- Parent/child switches are disabled while the parent is off, and a pending-proposal queue with approve, dismiss and undo is shown in the same page.
+- Settings changes are emitted live on `settings:changed`; Inbox and Routines react immediately instead of waiting for a restart or the next timer.
+- New Wails bindings for the Assistant, Inbox and Routines surfaces.
+
+## Context management
+
+Long chats keep their context while replaying far fewer tokens.
+
+### Rolling Conversation Summary
+
+- New `conversation_summaries` table (migration 30), one compact summary per agent and thread.
+- After a turn, the cheap model slot folds messages that fell outside the replay window into the summary. A deterministic fallback covers a failed model call.
+- Summary writes are monotonic, so a racing older summary can never move the covered point backwards.
+- The summary is injected into the system prompt as "Earlier in this conversation" and its token cost is subtracted from the replay budget.
+
+### Wider Replay Window
+
+- The replayed window now allows up to 40 messages instead of 16; the existing token budget remains the primary limit, so small-context models still get a short window.
+
+### Stronger `conversation_read`
+
+- Searches both message text and stored blocks, so tool calls and tool results are findable.
+- New `after_seq` and `before_seq` filters and an `include_tool_output` switch.
+- Snippet and full-read rendering are bounded by total character budgets; block-only rows render short previews instead of raw tool JSON.
+
+### In-Run Compaction
+
+- Oversized assistant prose from older rounds of a long run is elided to its opening while tool blocks and recent messages are untouched.
+
+## Self-healing agent harness
+
+### Learned Guardrails and Recoveries
+
+- New `Learning` package turns a stalled run into a compact guardrail, and a retry that succeeded into a recovery lesson, both derived from run metrics without an extra model call.
+- Guardrails expire after 30 days without reinforcement and are pruned hourly.
+- New tables for guardrails and recoveries (migration 28), plus `failing_tools` on `agent_run_metrics`.
+
+### In-Band Steering
+
+- The agent loop counts tool failures per run. From the second failure it injects a plain steer telling the model to change arguments, change tools, or ask the user instead of resending the same call.
+- Successful retries record a `recovery`, and failure-derived lessons are appended to the next run's prompt.
+
+### Reflect Tool
+
+- New `reflect` tool lets an interactive agent save a reusable situation/approach/outcome/rule playbook note after a multi-step task or tricky recovery.
+- The system prompts point agents at `reflect` and at the automatically injected lessons.
+
+## Google connectors are Composio-only
+
+The desktop app no longer ships or asks for a Google OAuth client.
+
+- The integration catalog forces every Google connector to Composio mode and collapses duplicate ids/slugs (`google-calendar` and `googlecalendar` describe one app).
+- Removed Google OAuth client plumbing from the MCP service, build configuration, `.env.example`, CI secrets, release docs and the build-config generator.
+- Fixed Composio toolkit slug resolution (`googlecalendar`, `googledrive`, `googledocs`, `googlesheets`, `googletasks`, `googleslides`).
+- Gmail/Calendar skill documents now describe the Composio tool model (`search_tools` → `composio__<SLUG>`) and `read_skill` unlocks Composio-projected tools instead of claiming the connector is not connected.
+- Daily briefing reads Gmail and Calendar through Composio when connected, with the native MCP reader kept as a fallback. Connected sources now include Composio connections.
+- Gmail sends go through `GMAIL_SEND_EMAIL` when the mailbox is Composio-managed; an ambiguous transport error is recorded as `unknown` instead of claiming failure, and the user is asked to check Sent.
+- Responsibility Gmail triggers drain Composio events (`GMAIL_NEW_GMAIL_MESSAGE`) through the router instead of polling a device-held token.
+- New Composio event/trigger APIs and a per-account cursor.
+
+## Browser autonomy and live view
+
+### `browser_task`
+
+- New opt-in tool hands a whole goal to the bundled browser-use sidecar when the deterministic browser verbs are too rigid.
+- The sidecar is a separate process with a one-time approval per run, a five-minute timeout, an empty environment and router credentials passed over stdin.
+- The tool is only advertised when the sidecar binary is present, so builds without it stay correct.
+
+### Live Handover Frames
+
+- The takeover card can now show a live JPEG stream (`Page.startScreencast`) while the user is driving, instead of a still screenshot.
+- New `StartBrowserStream` / `StopBrowserStream` APIs, `browser:screencast:*` events and frontend frame handling. Frames are acknowledged so Chrome keeps streaming.
+
+### Sidecar Packaging
+
+- New `build/browser` PyInstaller project and a separate `browser-sidecar` workflow that uploads per-OS artifacts without blocking the desktop release.
+- macOS packaging copies `argus-browser` into the app bundle when present.
+
+## Automatic updates
+
+- New idle-aware auto-updater: after a check finds a release it installs in the background once no chat turn or browser takeover is active, polling every 15 seconds for up to 30 minutes.
+- New **Install updates automatically** switch on the Updates page and the `updates.auto` setting (default on).
+- The updater never restarts under a live run.
+
+## Briefing reliability
+
+- A missed briefing is no longer skipped as "past cutoff": it waits for connectivity and is generated and delivered when the app is back online, even hours later.
+- Tests updated to cover late catch-up and the offline-wait path.
+
+## Scheduler and responsibility ergonomics
+
+- `get_time_and_location` now prints a "Unix ms now" anchor so models stop computing epoch values by hand.
+- Clearer tool-schema and validation messages for `deadline_at`, schedule `freq`, and `time`, including the difference between interval schedules and clock-time schedules.
+
+## Release and platform
+
+- `build/stamp-version.sh` now stamps the git tag into the app version, macOS/iOS plists, Windows version resources and MSIX manifests, Linux `nfpm.yaml`, and the frontend workspace packages, so release metadata cannot drift.
+- Added an iOS `main_stub.go` so `go build ./...` and `go vet ./...` stay green off-device.
+- Removed the now-unused Google secret entries from the release documentation; iOS and desktop version metadata refreshed.
+
+## Release split
+
+- **0.1.3 (2026-12-03)** — Composio-only Google sign-in, briefing Composio reads and catch-up, email-send proxy, skills/`read_skill`, release-secret cleanup, tag-driven version stamping, iOS stub.
+- **0.1.4 (2026-12-03)** — Proactive assistant: queue, organizer, inbox, routines/reminders, Assistant settings page.
+- **0.1.5 (2026-12-03)** — Context management and self-healing harness: rolling summaries, wider replay, `conversation_read`, in-run compaction, guardrails/recoveries, `reflect`.
+- **0.1.6 (2026-12-03)** — Browser autonomy and live handover frames, sidecar packaging.
+- **0.1.7 (2026-12-03)** — Automatic updates, scheduler and responsibility ergonomics, release polish.
+
+---
+
 # V0.1.2 - 2026-12-01
 
 V0.1.2 is a major feature release that introduces browser-based device sign-in, agent acknowledgment reactions, iMessage-style reaction clouds, and immediate Composio tool exposure after connection.

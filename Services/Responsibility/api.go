@@ -268,7 +268,7 @@ func InteractiveTool(s *Service, ctx context.Context, agent, origin, userText, n
 				deadline = now + DefaultDeadlineDays*86400000
 			}
 			if deadline <= now || deadline > now+MaxDeadlineDays*86400000 {
-				return errors.New("deadline must be within 90 days")
+				return fmt.Errorf("deadline_at must be a future Unix-ms value within %d days of now (%d); got %d — call get_time_and_location and use its 'Unix ms now' as the anchor, or omit deadline_at", MaxDeadlineDays, now, deadline)
 			}
 			r.DeadlineAt = &deadline
 		} else {

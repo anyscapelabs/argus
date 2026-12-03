@@ -176,6 +176,8 @@ func main() {
 	// Updater is constructed before the application so it can be bound as a
 	// service; its Updater field is app.Updater, assigned once the app exists.
 	updates := &serviceupdater.Service{Core: core}
+	// A silent update must never restart under a live turn or a handover.
+	updates.Idle = func() bool { return !chat.AnyBusy() && !browser.TakenOver() }
 	windowReady := make(chan struct{})
 	returnToDesktop := func(raw string) {
 		if raw == "argus://auth/complete" {

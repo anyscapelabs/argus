@@ -349,6 +349,7 @@ func (i Info) ToolResult() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Local time: %s (%s, %s)\n", now.Format("Monday 2006-01-02 15:04:05"), i.Timezone, offsetLabel)
 	fmt.Fprintf(&b, "UTC time: %s\n", time.Now().UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "Unix ms now: %d (use this exact number as the anchor for deadline_at and one-off 'at' values; do not compute epoch by hand)\n", time.Now().UnixMilli())
 	if i.City != "" {
 		place := i.City
 		if i.Region != "" {
