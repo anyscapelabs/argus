@@ -92,7 +92,7 @@ func (db *DB) PurgeAccountTables() error {
 		_ = tx.Rollback()
 		return fmt.Errorf("storage: account purge memory owner failed: %w", err)
 	}
-	if _, err := tx.Exec(`DELETE FROM app_settings WHERE key GLOB 'briefing.*'`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM app_settings WHERE key GLOB 'briefing.*' OR key GLOB 'composio.*'`); err != nil {
 		_ = tx.Rollback()
 		return err
 	}

@@ -141,6 +141,7 @@ func main() {
 	alerts := messagealerts.New(core, systemNotifier{service: notifier}, func() bool { return window != nil && window.IsVisible() && !window.IsMinimised() && window.IsFocused() })
 	scheduler := &servicescheduler.Service{Core: core, Chat: chat}
 	goals := Responsibility.New(core, chat)
+	goals.SetComposioProvider(mcp.Composio)
 	briefings := Briefing.New(core, chat, mcp)
 	account.BeforeTenantChange = func() func() {
 		releaseBriefings := Briefing.FenceTenant(briefings)

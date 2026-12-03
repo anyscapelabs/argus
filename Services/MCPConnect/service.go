@@ -413,7 +413,7 @@ func (s *Service) connectComposio(ctx context.Context, r *request, item Integrat
 			composio.InvalidateTools()
 			_ = composio.Tools(ctx)
 			db := s.sqlDB()
-			_, found, err := Storage.GetMCPConnection(db, r.view.ConnectionID)
+			existing, found, err := Storage.GetMCPConnection(db, r.view.ConnectionID)
 			if err != nil {
 				return err
 			}
@@ -425,8 +425,15 @@ func (s *Service) connectComposio(ctx context.Context, r *request, item Integrat
 				if err != nil {
 					return err
 				}
+			} else if existing.Status != "connected" {
+				// Composio keeps no local token, so a completed link is the whole
+				// connected state. Reauth must clear needs_reauth explicitly or the
+				// account keeps showing as unusable after the user re-links it.
+				if err := Storage.SetMCPConnectionStatus(db, r.view.ConnectionID, "connected"); err != nil {
+					return err
+				}
 			}
-			if r.source == "page" {
+			if r.view.AgentID == "" {
 				return nil
 			}
 			return Storage.UpsertAgentConnection(db, r.view.AgentID, r.view.ConnectionID, r.view.AccessLevel)

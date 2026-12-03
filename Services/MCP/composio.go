@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,8 +162,31 @@ func (c *Composio) Connected(ctx context.Context, toolkit string) (bool, error) 
 	return false, nil
 }
 
+// composioSlug resolves the toolkit slug Composio expects. Catalog ids are
+// hyphenated ("google-calendar") while Composio's Google toolkits are
+// concatenated ("googlecalendar"); the toolkit endpoint answers 404/502 for a
+// wrong slug and the connection poll never matches. Ids that are already a
+// slug (including underscores other toolkits legitimately use) pass through.
 func composioSlug(value string) string {
-	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(value)), "-", "_")
+	v := strings.ToLower(strings.TrimSpace(value))
+	switch v {
+	case "google-calendar", "google_calendar":
+		return "googlecalendar"
+	case "google-drive", "google_drive":
+		return "googledrive"
+	case "google-docs", "google_docs":
+		return "googledocs"
+	case "google-sheets", "google_sheets":
+		return "googlesheets"
+	case "google-tasks", "google_tasks":
+		return "googletasks"
+	case "google-slides", "google_slides":
+		return "googleslides"
+	}
+	if strings.Contains(v, "-") {
+		return strings.ReplaceAll(v, "-", "")
+	}
+	return v
 }
 
 func OpenBrowser(u string) error { return openBrowser(u) }
@@ -191,6 +215,60 @@ func (c *Composio) CallTool(ctx context.Context, name, argsJSON string) (string,
 		return "{}", nil
 	}
 	return string(result.Data), nil
+}
+
+// ComposioEvent is one trigger delivery drained from the router.
+type ComposioEvent struct {
+	ID          string          `json:"id"`
+	TriggerSlug string          `json:"trigger_slug"`
+	UserID      string          `json:"user_id"`
+	CreatedAtMs int64           `json:"created_at_ms"`
+	Payload     json.RawMessage `json:"payload"`
+}
+
+func (c *Composio) Events(ctx context.Context, since int64) ([]ComposioEvent, error) {
+	var response struct {
+		Events []ComposioEvent `json:"events"`
+	}
+	path := fmt.Sprintf("/v1/composio/events?since=%d", since)
+	if err := c.request(ctx, http.MethodGet, path, nil, &response); err != nil {
+		return nil, err
+	}
+	return response.Events, nil
+}
+
+func (c *Composio) UpsertTrigger(ctx context.Context, slug, connectedAccountID string) (string, error) {
+	body := map[string]string{"slug": slug}
+	if connectedAccountID != "" {
+		body["connected_account_id"] = connectedAccountID
+	}
+	// Composio answers with trigger_id (not id); accept both so a proxy change
+	// or an older response shape still resolves the instance.
+	var response struct {
+		ID        string `json:"id"`
+		TriggerID string `json:"trigger_id"`
+	}
+	if err := c.request(ctx, http.MethodPost, "/v1/composio/triggers", body, &response); err != nil {
+		return "", err
+	}
+	if response.TriggerID != "" {
+		return response.TriggerID, nil
+	}
+	return response.ID, nil
+}
+
+func (c *Composio) ListTriggers(ctx context.Context) ([]map[string]any, error) {
+	var response struct {
+		Triggers []map[string]any `json:"triggers"`
+	}
+	if err := c.request(ctx, http.MethodGet, "/v1/composio/triggers", nil, &response); err != nil {
+		return nil, err
+	}
+	return response.Triggers, nil
+}
+
+func (c *Composio) DeleteTrigger(ctx context.Context, id string) error {
+	return c.request(ctx, http.MethodDelete, "/v1/composio/triggers/"+url.PathEscape(id), nil, nil)
 }
 
 func (c *Composio) request(ctx context.Context, method, path string, body any, out any) error {

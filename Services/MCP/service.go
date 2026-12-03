@@ -288,20 +288,6 @@ func (s *Service) ListServerIDs() []string {
 	return m.ListServerIDs()
 }
 
-// loadDotEnv loads a development .env (opt-in via ARGUS_LOAD_DOTENV=1) so OAuth
-// client ids work locally. The logic lives in Shared.LoadDotEnv so every
-// Shared.ConfigValue lookup sees the same values; a packaged app never reads
-// a .env from the directory it happens to be launched in.
-func loadDotEnv() { Shared.LoadDotEnv() }
-
-func readGoogleCreds() (string, string) {
-	loadDotEnv()
-	if id := Shared.ConfigValue("ARGUS_GOOGLE_CLIENT_ID"); id != "" {
-		return id, Shared.ConfigValue("ARGUS_GOOGLE_CLIENT_SECRET")
-	}
-	return readCredsFile("google")
-}
-
 // readCredsFile looks for a provider's OAuth client in the usual config
 // locations, so a build can ship one id per provider without any code change.
 func readCredsFile(name string) (string, string) {
@@ -334,22 +320,18 @@ func readCredsFile(name string) (string, string) {
 	return "", ""
 }
 
-// clientCreds builds the pre-registered client a provider insists on. Providers
-// that support dynamic registration never get here and need no id at all.
-func clientCreds(name string) (*oauthex.ClientCredentials, error) {
-	var id, sec string
-	if name == "github" {
-		loadDotEnv()
-		id = Shared.ConfigValue("ARGUS_GITHUB_CLIENT_ID")
-		sec = Shared.ConfigValue("ARGUS_GITHUB_CLIENT_SECRET")
-		if id == "" {
-			id, sec = readCredsFile("github")
-		}
-	} else {
-		id, sec = readGoogleCreds()
+// githubClient builds the pre-registered OAuth App GitHub insists on.
+// Google connectors no longer use a first-party client here: the desktop app
+// signs them in through Composio, which owns the OAuth app server-side.
+func githubClient() (*oauthex.ClientCredentials, error) {
+	Shared.LoadDotEnv()
+	id := Shared.ConfigValue("ARGUS_GITHUB_CLIENT_ID")
+	sec := Shared.ConfigValue("ARGUS_GITHUB_CLIENT_SECRET")
+	if id == "" {
+		id, sec = readCredsFile("github")
 	}
 	if id == "" {
-		return nil, fmt.Errorf("%s sign-in is not configured in this build", name)
+		return nil, fmt.Errorf("github sign-in is not configured in this build")
 	}
 	c := &oauthex.ClientCredentials{ClientID: id}
 	if sec != "" {
@@ -357,10 +339,6 @@ func clientCreds(name string) (*oauthex.ClientCredentials, error) {
 	}
 	return c, nil
 }
-
-func googleClient() (*oauthex.ClientCredentials, error) { return clientCreds("google") }
-
-func githubClient() (*oauthex.ClientCredentials, error) { return clientCreds("github") }
 
 // ConnectRemote connects a remote MCP server with OAuth.
 func (s *Service) ConnectRemote(ctx context.Context, serverID string, interactive bool) error {
@@ -390,17 +368,6 @@ func (s *Service) ConnectRemoteConnection(ctx context.Context, serverID, connect
 		ExpectedEmail: expectedEmail,
 	}
 	switch it.OAuth.Mode {
-	case "google":
-		spec.Scopes = append(spec.Scopes, "openid", "email")
-		c, err := googleClient()
-		if err != nil {
-			var ok bool
-			c, ok = (tokenStore{serverID: serverID, connectionID: connectionID}).clientCredentials()
-			if !ok {
-				return err
-			}
-		}
-		spec.Client = c
 	case "github":
 		// GitHub publishes no registration endpoint, so its client comes from an
 		// OAuth App created by whoever builds Argus. That app has one callback URL

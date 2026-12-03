@@ -74,3 +74,18 @@ func TestLoadCachedFallsBackToEmbeddedCatalog(t *testing.T) {
 		t.Fatal("embedded fallback was not retained")
 	}
 }
+
+func TestNormalizeForcesComposioAndDedupes(t *testing.T) {
+	items := []Item{
+		{ID: "google-calendar", Name: "Google Calendar", URL: "u", Icon: "i", OAuth: OAuth{Mode: "google"}},
+		{ID: "googlecalendar", Name: "Google Calendar", URL: "u", Icon: "i", OAuth: OAuth{Mode: "composio"}},
+		{ID: "gmail", Name: "Gmail", URL: "u", Icon: "i", OAuth: OAuth{Mode: "composio"}},
+	}
+	out := normalize(items)
+	if len(out) != 2 {
+		t.Fatalf("got %d items, want deduped 2: %+v", len(out), out)
+	}
+	if out[0].ID != "google-calendar" || out[0].OAuth.Mode != "composio" {
+		t.Fatalf("embedded entry not forced to Composio: %+v", out[0])
+	}
+}

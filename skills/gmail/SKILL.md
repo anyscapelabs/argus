@@ -4,27 +4,30 @@
 
 # Gmail Workflow
 
-All Gmail tools are prefixed `gmail__` and are unlocked in your session after reading this skill.
+Gmail is provided through Composio. Live tools appear as `composio__<SLUG>` (for example `composio__GMAIL_FETCH_EMAILS`). The names here are examples, not an exhaustive list: call `search_tools` first to get the exact live tool name and input schema, then call `invoke_tool` with that name and an `arguments_json` object matching the schema.
 
-There is **no** `gmail__send_message` tool. The Gmail connector can search, read, draft, reply, and label — it cannot send. Never claim an email was sent: a created draft is not a sent email.
+Sending uses the dedicated `email_send` tool. It requires user approval in the app and returns a receipt stating whether the message was actually sent, failed, or could not be confirmed. If a Composio send tool (such as `composio__GMAIL_SEND_EMAIL`) appears in `search_tools`, still prefer `email_send`. Never claim an email was sent unless the `email_send` result confirms it; a created draft is not a sent email.
 
 ## Standard Chains
 
 1. **Find & Read an Email / Thread**
-   - Call `invoke_tool` with `gmail__search_messages` (or `gmail__list_messages`) using Gmail search syntax (e.g. `from:bob invoice`, `is:unread`, `newer_than:7d`).
-   - Extract `threadId` or `messageId` from the search result.
-   - Call `gmail__get_thread` (preferred for full context) or `gmail__get_message` with that ID before summarizing or replying.
+   - Call `search_tools` with a query like "search Gmail messages" or "read Gmail thread".
+   - Call `invoke_tool` with the matching tool (for example `composio__GMAIL_FETCH_EMAILS`) using Gmail search syntax such as `from:bob invoice`, `is:unread`, or `newer_than:7d`.
+   - Take `threadId` / `messageId` from the result, then invoke the thread or message fetch tool (for example `composio__GMAIL_FETCH_MESSAGE_BY_THREAD_ID`) before summarizing or replying.
 
 2. **Reply to an Existing Thread**
    - NEVER compose a brand-new email when the user asks to reply.
-   - First run Chain 1 to get `threadId`, original `Subject`, and sender `From` address.
-   - Call `gmail__reply_message` or `gmail__create_draft` with `threadId` so the reply stays threaded.
+   - First run Chain 1 to get the `threadId`, original subject, and sender `From` address.
+   - Use the Composio draft tool (for example `composio__GMAIL_CREATE_EMAIL_DRAFT`) with the `threadId` so the reply stays threaded. A draft is not sent; ask the user to review it.
+   - `email_send` sends a new message and has no thread-id parameter. To keep a reply threaded, create the draft with the `threadId` and have the user send it from Gmail.
 
-3. **Send or Draft a New Email**
-   - If the user says "draft" or does not explicitly confirm sending to an external recipient, prefer `gmail__create_draft`.
-   - There is no send tool in this session. To get an email out: create the draft with `gmail__create_draft`, then tell the user the draft is ready in their Gmail drafts box for them to review and send themselves.
-   - NEVER claim an email was sent. A created draft is not a sent email. If the user insists on sending, say plainly that sending is not available yet and the draft is ready for them to send.
+3. **Draft, Send, Label, Archive, or Trash**
+   - Draft: use the Composio draft tool (for example `composio__GMAIL_CREATE_EMAIL_DRAFT`). The draft appears in Gmail's Drafts folder.
+   - Send: call `email_send` with `to`, `subject`, and `body` (plus optional `cc` and `connection_id`). The user approves the send in the app; report only what the tool result says.
+   - Labels: use the live label tools and modify tool (for example `composio__GMAIL_BATCH_MODIFY_MESSAGES` with `addLabelIds` / `removeLabelIds`). Resolve label ids with the label listing tool instead of guessing.
+   - Archive: remove the `INBOX` label with `composio__GMAIL_BATCH_MODIFY_MESSAGES`; the message remains in All Mail.
+   - Trash: use `composio__GMAIL_MOVE_TO_TRASH`. Trashing is reversible from Gmail's Trash for its retention window; permanent deletion is a different, destructive tool.
 
 ## Gotchas
-- Always inspect the unlocked schema list below for exact parameter names (`thread_id` vs `threadId`, `q` vs `query`).
-- Never expose raw message IDs or tool names in your final reply to the user.
+- Always use the schema returned by `search_tools`; Composio parameter names vary (`threadId` vs `thread_id`, `q` vs `query`).
+- Never expose raw message ids, thread ids, or tool names in your final reply to the user.

@@ -120,11 +120,14 @@ func TestMissedAndOffline(t *testing.T) {
 	if d.Content.Opening != "Good morning." {
 		t.Fatal(d.Content)
 	}
+	// A briefing missed by hours is still owed: it fires late the same day
+	// instead of being skipped as past a cutoff.
 	f.clock = midnight(f.clock).AddDate(0, 0, 1).Add(15 * time.Hour)
 	f.sweep()
-	if d := f.today(); len(d.Rows) != 1 || d.Rows[0].Reason != "past_cutoff" || f.count(`SELECT count(*) FROM messages WHERE role='assistant'`) != 1 {
+	if d := f.today(); len(d.Rows) != 1 || d.Rows[0].Status != "ready" || f.count(`SELECT count(*) FROM messages WHERE role='assistant'`) != 2 {
 		t.Fatal(d)
 	}
+	// Offline: wait, never generate from stale evidence.
 	f.clock = midnight(f.clock).AddDate(0, 0, 1).Add(8 * time.Hour)
 	f.online = wake.NewOnlineWithProber(func() bool { return false })
 	delay, e := f.tick(f.ctx)
@@ -134,8 +137,14 @@ func TestMissedAndOffline(t *testing.T) {
 	}
 	f.clock = f.clock.Add(2 * time.Hour)
 	f.sweep()
-	if len(f.today().Rows) != 1 || f.count(`SELECT count(*) FROM messages WHERE role='assistant'`) != 2 {
-		t.Fatal("no offline catch-up from local evidence")
+	if len(f.today().Rows) != 0 {
+		t.Fatal("generated while still offline")
+	}
+	// The moment connectivity returns, the missed briefing fires.
+	f.online = wake.NewOnlineWithProber(func() bool { return true })
+	f.sweep()
+	if len(f.today().Rows) != 1 || f.count(`SELECT count(*) FROM messages WHERE role='assistant'`) != 3 {
+		t.Fatal("no catch-up when back online")
 	}
 }
 func TestCompetingClaimsAndSettings(t *testing.T) {

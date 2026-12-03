@@ -24,6 +24,7 @@ const firstOpening = "Good morning. Here's what I've been taking care of."
 
 type Service struct {
 	core       *Shared.Core
+	mcp        *MCP.Service
 	ctx        context.Context
 	stop       context.CancelFunc
 	gate       sync.Mutex   // generation, schedule changes, and tenant purge are mutually exclusive
@@ -43,7 +44,7 @@ type Service struct {
 }
 
 func New(core *Shared.Core, chat *Chat.Service, m *MCP.Service) *Service {
-	s := &Service{core: core, now: time.Now, poke: wake.NewPoke(), online: wake.NewOnline()}
+	s := &Service{core: core, mcp: m, now: time.Now, poke: wake.NewPoke(), online: wake.NewOnline()}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	s.zone = func() *time.Location {
 		ctx, c := context.WithTimeout(s.ctx, 3*time.Second)

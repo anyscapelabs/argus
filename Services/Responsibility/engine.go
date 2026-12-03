@@ -49,7 +49,19 @@ func (s *Service) sweep() (time.Duration, error) {
 	if err != nil {
 		return wake.MaxSleep, nil
 	}
-	if now.Sub(s.lastPoll) >= 5*time.Minute {
+	if s.composio != nil && s.composio() != nil {
+		// Google is Composio-only: events arrive through the router, not a
+		// device-held Gmail token.
+		if now.Sub(s.lastComposio) >= composioPollInterval {
+			polled, e := s.pollComposioGmail(s.ctx)
+			if polled {
+				s.lastComposio = now
+			}
+			if e != nil {
+				log.Printf("responsibility: Composio events unavailable: %v", e)
+			}
+		}
+	} else if now.Sub(s.lastPoll) >= 5*time.Minute {
 		polled, e := s.pollGmail(s.ctx)
 		if polled {
 			s.lastPoll = now
