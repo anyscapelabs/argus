@@ -18,6 +18,7 @@ import { createCoalescedInvalidator } from './domains/chat/invalidate'
 import { clearUnread, subscribeChatUnread, useUnreadStore } from './domains/chat/unread'
 import { subscribeGoalEvents } from './domains/responsibility/hooks'
 import { subscribeBriefings } from './domains/briefing/hooks'
+import { subscribeProactive } from './domains/proactive/hooks'
 import { useThemeMode, useAccent } from './lib/theme'
 
 const SignIn = lazy(() => import('./pages/SignIn'))
@@ -27,6 +28,7 @@ const Usage = lazy(() => import('./pages/Usage'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Appearance = lazy(() => import('./pages/Appearance'))
 const Notifications = lazy(() => import('./pages/Notifications'))
+const Assistant = lazy(() => import('./pages/Assistant'))
 const BrowserSettings = lazy(() => import('./pages/BrowserSettings'))
 const Permissions = lazy(() => import('./pages/Permissions'))
 const Billing = lazy(() => import('./pages/Billing'))
@@ -109,6 +111,7 @@ export default function App() {
     const unsubs = [
       subscribeGoalEvents(qc),
       subscribeBriefings(qc),
+      subscribeProactive(qc),
       Events.On('providers:changed', invalidateAll),
       Events.On('selections:changed', invalidateAll),
       Events.On('slots:changed', invalidateAll),
@@ -310,6 +313,7 @@ export default function App() {
                 {settingsTab === 'profile' && <Profile onManageBilling={() => setSettingsTab('billing')} />}
                 {settingsTab === 'appearance' && <Appearance />}
                 {settingsTab === 'notifications' && <Notifications />}
+                {settingsTab === 'assistant' && <Assistant agentID="default" />}
                 {settingsTab === 'briefing' && <BriefingSettings tenant={tenant} connect={id => { setActiveIntegration(id); setPage('integration'); setSidebarMode('main') }} />}
                 {settingsTab === 'browser' && <BrowserSettings />}
                 {settingsTab === 'permissions' && <Permissions />}

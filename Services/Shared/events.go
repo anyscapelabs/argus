@@ -68,6 +68,12 @@ const (
 	EventResponsibilityRunStarted  = "responsibility:run_started"
 	EventResponsibilityRunFinished = "responsibility:run_finished"
 	// Cross-service wake-ups.
+	// Proactive surfaces (organizer, inbox, learned routines, smart
+	// reminders) propose first. proposed fires when a card is queued; resolved
+	// fires when it is applied, dismissed or undone.
+	EventSettingsChanged    = "settings:changed"
+	EventProactiveProposed  = "proactive:proposed"
+	EventProactiveResolved  = "proactive:resolved"
 	EventUserReplied        = "user.replied"
 	EventMCPConnected       = "mcp.connected"
 	EventApprovalResolved   = "approval.resolved"

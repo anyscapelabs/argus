@@ -75,5 +75,8 @@ func (s *Service) Set(key, value string) Shared.ActionResult {
 	if strings.HasPrefix(key, "location.") {
 		s.Core.EmitEvent(Shared.EventBriefingClock, nil)
 	}
+	// Background services (organizer, inbox, routines) watch their own switch
+	// so flipping it in Settings takes effect without a restart.
+	s.Core.EmitEvent(Shared.EventSettingsChanged, map[string]string{"key": key, "value": value})
 	return Shared.ActionResult{Ok: true}
 }

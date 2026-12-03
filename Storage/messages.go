@@ -451,3 +451,25 @@ func nullInt64(n int64) any {
 func nowUnixMs() int64 {
 	return time.Now().UnixMilli()
 }
+
+// AppendNotice writes one app-authored notice row that shares the chat's
+// sequence space. cardJSON is stored as the single text block, the same shape
+// the Responsibility notifier uses, so the existing notice renderer can show it
+// and the native notification path can preview Text.
+func AppendNotice(tx *sql.Tx, agent, id, text, cardJSON string, now int64) error {
+	var seq int
+	if err := tx.QueryRow(`INSERT INTO seq_counters(agent_id,next_seq)
+		SELECT ?,coalesce(max(seq),0)+2 FROM messages WHERE agent_id=?
+		ON CONFLICT(agent_id) DO UPDATE SET next_seq=max(seq_counters.next_seq+1,excluded.next_seq)
+		RETURNING next_seq-1`, agent, agent).Scan(&seq); err != nil {
+		return err
+	}
+	blocks, err := json.Marshal([]Protocol.Block{{Type: Protocol.BlockText, Text: cardJSON}})
+	if err != nil {
+		return err
+	}
+	return insertMessage(tx, Message{
+		ID: id, AgentID: agent, Seq: seq, Role: "assistant", Kind: MessageKindResponsibilityNotice,
+		Text: text, BlocksJSON: string(blocks), Status: "complete", CreatedAt: now, CompletedAt: now,
+	})
+}

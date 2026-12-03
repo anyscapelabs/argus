@@ -608,6 +608,27 @@ export interface PreferencesResult {
     "error"?: ActionError | null;
 }
 
+/**
+ * ProactiveView is the frontend's shape for one propose-first card. It carries
+ * no payload details: the user sees what will happen, and the backend owns how.
+ */
+export interface ProactiveView {
+    "id": string;
+    "agent_id": string;
+    "kind": string;
+    "title": string;
+    "detail": string;
+    "status": string;
+    "confidence": number;
+    "created_at": number;
+}
+
+export interface ProactiveListResult {
+    "actions"?: ProactiveView[] | null;
+    "error"?: ActionError | null;
+}
+
+
 export interface ProviderView {
     "id": string;
     "name": string;

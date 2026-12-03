@@ -22,16 +22,21 @@ import (
 	servicecatalog "github.com/anyscapelabs/argus/Services/Catalog"
 	servicechat "github.com/anyscapelabs/argus/Services/Chat"
 	servicecode "github.com/anyscapelabs/argus/Services/Code"
+	serviceinbox "github.com/anyscapelabs/argus/Services/Inbox"
 	serviceintegrations "github.com/anyscapelabs/argus/Services/Integrations"
 	servicemcp "github.com/anyscapelabs/argus/Services/MCP"
 	servicemcpconnect "github.com/anyscapelabs/argus/Services/MCPConnect"
 	servicemodels "github.com/anyscapelabs/argus/Services/Models"
 	messagealerts "github.com/anyscapelabs/argus/Services/Notifications"
+	serviceorganizer "github.com/anyscapelabs/argus/Services/Organizer"
 	servicepermission "github.com/anyscapelabs/argus/Services/Permission"
 	servicepreferences "github.com/anyscapelabs/argus/Services/Preferences"
+	serviceproactive "github.com/anyscapelabs/argus/Services/Proactive"
 	serviceprovider "github.com/anyscapelabs/argus/Services/Provider"
 	"github.com/anyscapelabs/argus/Services/Responsibility"
+	serviceroutines "github.com/anyscapelabs/argus/Services/Routines"
 	servicescheduler "github.com/anyscapelabs/argus/Services/Scheduler"
+	"github.com/anyscapelabs/argus/Services/Scheduler/spec"
 	"github.com/anyscapelabs/argus/Services/Shared"
 	serviceskills "github.com/anyscapelabs/argus/Services/Skills"
 	servicestartup "github.com/anyscapelabs/argus/Services/Startup"
@@ -143,6 +148,19 @@ func main() {
 	goals := Responsibility.New(core, chat)
 	goals.SetComposioProvider(mcp.Composio)
 	briefings := Briefing.New(core, chat, mcp)
+	// Propose-first background behaviours. Every one of them queues a card for
+	// the user; none acts on its own unless its explicit auto switch is on.
+	proactive := serviceproactive.New(core, chat)
+	organizer := serviceorganizer.New(core, proactive)
+	routines := serviceroutines.New(core, proactive)
+	routines.SetGoalCreator(func(ctx context.Context, agentID, title, goal string, criteria []string, schedule spec.Schedule) (string, error) {
+		r, err := goals.CreateProposed(ctx, agentID, title, goal, criteria, schedule)
+		if err != nil {
+			return "", err
+		}
+		return r.ID, nil
+	})
+	inboxAgent := serviceinbox.New(core, proactive, mcp.Composio)
 	account.BeforeTenantChange = func() func() {
 		releaseBriefings := Briefing.FenceTenant(briefings)
 		releaseGoals := Responsibility.FenceTenant(goals)
@@ -200,6 +218,10 @@ func main() {
 			application.NewService(scheduler),
 			application.NewService(goals),
 			application.NewService(briefings),
+			application.NewService(proactive),
+			application.NewService(organizer),
+			application.NewService(routines),
+			application.NewService(inboxAgent),
 			application.NewService(updates),
 		},
 		Assets: application.AssetOptions{

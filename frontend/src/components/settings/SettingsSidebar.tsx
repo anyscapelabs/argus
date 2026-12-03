@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { FaArrowLeft, FaBell } from 'react-icons/fa'
+import { FiZap } from 'react-icons/fi'
 import { IoCardOutline, IoGlobeOutline, IoNewspaperOutline, IoPersonCircleOutline, IoSearch, IoShieldCheckmarkOutline, IoSunnyOutline } from 'react-icons/io5'
 import { LuCircleGauge } from 'react-icons/lu'
 import { SlScreenDesktop } from 'react-icons/sl'
 import type { ComponentType } from 'react'
 import { useAppVersion } from '../../domains/updater/hooks'
 
-export type SettingsTab = 'usage' | 'billing' | 'appearance' | 'profile' | 'notifications' | 'briefing' | 'browser' | 'permissions' | 'updates'
+export type SettingsTab = 'usage' | 'billing' | 'appearance' | 'profile' | 'notifications' | 'assistant' | 'briefing' | 'browser' | 'permissions' | 'updates'
 
 type SettingsItem = {
   tab: SettingsTab
@@ -26,6 +27,7 @@ const SECTIONS: { title: string; items: SettingsItem[] }[] = [
   {
     title: 'Agents',
     items: [
+      { tab: 'assistant', label: 'Assistant', icon: FiZap },
       { tab: 'briefing', label: 'Daily briefing', icon: IoNewspaperOutline },
       { tab: 'browser', label: 'Browser', icon: IoGlobeOutline },
       { tab: 'permissions', label: 'Permissions', icon: IoShieldCheckmarkOutline },

@@ -45,6 +45,7 @@ func (db *DB) migrate() error {
 		migration25,
 		migration26,
 		migration27,
+		migration29,
 	}
 
 	for i := version; i < len(migrations); i++ {

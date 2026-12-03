@@ -6,7 +6,7 @@
 name: "argus-agent"
 arch: ${GOARCH}
 platform: "linux"
-version: "0.1.3"
+version: "0.1.4"
 section: "default"
 priority: "extra"
 maintainer: "Anyscape Labs PLC <hello@anyscapelabs.com>"
