@@ -18,6 +18,9 @@ type AgentRunMetric struct {
 	ToolCalls    int    `json:"tool_calls"`
 	DurationMs   int64  `json:"duration_ms"`
 	Status       string `json:"status"`
+	// FailingTools is the comma-separated set of tools that failed in the run.
+	// It travels with the outcome so a stalled run can teach the next one.
+	FailingTools string `json:"failing_tools"`
 }
 
 func RecordAgentRunMetric(db *sql.DB, m AgentRunMetric) error {
@@ -27,10 +30,10 @@ func RecordAgentRunMetric(db *sql.DB, m AgentRunMetric) error {
 	_, err := db.Exec(`
 		INSERT INTO agent_run_metrics (
 			run_id, agent_id, thread_id, rounds, input_tokens,
-			output_tokens, tool_calls, duration_ms, status, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			output_tokens, tool_calls, duration_ms, status, failing_tools, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.RunID, m.AgentID, m.ThreadID, m.Rounds, m.InputTokens,
-		m.OutputTokens, m.ToolCalls, m.DurationMs, m.Status, time.Now().UnixMilli(),
+		m.OutputTokens, m.ToolCalls, m.DurationMs, m.Status, m.FailingTools, time.Now().UnixMilli(),
 	)
 	return err
 }

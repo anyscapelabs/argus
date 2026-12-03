@@ -19,7 +19,7 @@ import (
 // that can call tools, so there is no long-replay fallback.
 const (
 	recentHistoryTokens   = 8000
-	recentHistoryMessages = 16
+	recentHistoryMessages = 40
 )
 
 const (
@@ -28,6 +28,10 @@ const (
 	historyReadSpan      = 20
 	historyReadMsgChars  = 1500
 	historySnippetChars  = 240
+	// historySnippetTotal bounds one search result's rendered snippets.
+	historySnippetTotal = 6000
+	// historyReadTotal bounds one full-message read's rendered text.
+	historyReadTotal = 12000
 )
 
 var conversationReadToolDef = Protocol.ToolDef{
@@ -37,7 +41,8 @@ var conversationReadToolDef = Protocol.ToolDef{
 		"Call it ONLY when the user points at something you cannot see (\"as we discussed\", \"that report from Monday\", " +
 		"\"continue where we left off\") or a task clearly depends on earlier details. " +
 		"Never call it for greetings, self-contained requests, or just to be thorough. " +
-		"Pass query (words that appear in the message; every word must match) to find messages — you get numbered snippets. " +
+		"Pass query (words that appear in the message; every word must match) to find messages — tool output is searchable too. " +
+		"Use after_seq / before_seq to narrow the range and include_tool_output=false to skip blocks. " +
 		"Then pass from_seq (and optionally to_seq) with a number from a result to read those messages in full.",
 	Schema: json.RawMessage(`{
 		"type": "object",
@@ -49,6 +54,18 @@ var conversationReadToolDef = Protocol.ToolDef{
 			"limit": {
 				"type": "integer",
 				"description": "Maximum matches to return (default 8, at most 20)"
+			},
+			"after_seq": {
+				"type": "integer",
+				"description": "Only matches newer than this message number (exclusive)"
+			},
+			"before_seq": {
+				"type": "integer",
+				"description": "Only matches older than this message number (exclusive)"
+			},
+			"include_tool_output": {
+				"type": "boolean",
+				"description": "Also search tool calls and results (default true)"
 			},
 			"from_seq": {
 				"type": "integer",
@@ -69,10 +86,13 @@ func (s *Service) runConversationRead(
 	activity func(kind, command string),
 ) Protocol.Block {
 	var input struct {
-		Query   string `json:"query"`
-		Limit   int    `json:"limit"`
-		FromSeq int    `json:"from_seq"`
-		ToSeq   int    `json:"to_seq"`
+		Query             string `json:"query"`
+		Limit             int    `json:"limit"`
+		FromSeq           int    `json:"from_seq"`
+		ToSeq             int    `json:"to_seq"`
+		AfterSeq          int    `json:"after_seq"`
+		BeforeSeq         int    `json:"before_seq"`
+		IncludeToolOutput *bool  `json:"include_tool_output"`
 	}
 	if err := json.Unmarshal([]byte(call.Input), &input); err != nil {
 		return result("invalid tool input: could not parse the conversation_read arguments", true)
@@ -80,6 +100,7 @@ func (s *Service) runConversationRead(
 	query := strings.TrimSpace(input.Query)
 
 	if query != "" {
+		normalized := normalizeSearchQuery(query)
 		limit := input.Limit
 		if limit <= 0 {
 			limit = historySearchDefault
@@ -87,21 +108,48 @@ func (s *Service) runConversationRead(
 		if limit > historySearchMax {
 			limit = historySearchMax
 		}
-		activity("tool_started", query)
-		msgs, err := s.Core.DB.SearchMessages(agentID, query, limit)
-		activity("tool_finished", query)
+		includeToolOutput := true
+		if input.IncludeToolOutput != nil {
+			includeToolOutput = *input.IncludeToolOutput
+		}
+		activity("tool_started", normalized)
+		msgs, err := s.Core.DB.SearchMessagesAdvanced(agentID, normalized, Storage.SearchOptions{
+			AfterSeq:          input.AfterSeq,
+			BeforeSeq:         input.BeforeSeq,
+			Limit:             limit,
+			IncludeToolOutput: includeToolOutput,
+		})
+		activity("tool_finished", normalized)
 		if err != nil {
 			return result("could not search the conversation: "+err.Error(), true)
 		}
 		if len(msgs) == 0 {
-			return result("No earlier message contains all of: "+query+". Try fewer or different words.", false)
+			return result("No earlier message contains all of: "+normalized+". Try fewer or different words.", false)
 		}
-		first := strings.Fields(query)[0]
+		terms := strings.Fields(normalized)
+		first := ""
+		if len(terms) > 0 {
+			first = terms[0]
+		}
+		header := fmt.Sprintf("%d message(s) match %q, newest first. Read one in full with from_seq.\n", len(msgs), normalized)
 		var b strings.Builder
-		fmt.Fprintf(&b, "%d message(s) match %q, newest first. Read one in full with from_seq.\n", len(msgs), query)
-		for i := len(msgs) - 1; i >= 0; i-- {
-			m := msgs[i]
-			fmt.Fprintf(&b, "#%d %s %s: %s\n", m.Seq, m.Role, historyStamp(m), snippetAround(m.Text, first, historySnippetChars))
+		b.WriteString(header)
+		used := len(header)
+		shown := 0
+		for _, m := range msgs {
+			line := conversationSearchLine(m, terms, first)
+			if line == "" {
+				continue
+			}
+			if used+len(line) > historySnippetTotal {
+				break
+			}
+			used += len(line)
+			b.WriteString(line)
+			shown++
+		}
+		if shown == 0 {
+			return result(fmt.Sprintf("Matches for %q were too large to render. Read a specific range with from_seq.", normalized), false)
 		}
 		return result(b.String(), false)
 	}
@@ -123,17 +171,23 @@ func (s *Service) runConversationRead(
 			return result("could not read the conversation: "+err.Error(), true)
 		}
 		var b strings.Builder
+		used := 0
 		shown := 0
 		for _, m := range msgs {
-			text := strings.TrimSpace(m.Text)
+			text := readMessagePreview(m)
 			if text == "" {
 				continue
 			}
-			shown++
 			if utf8.RuneCountInString(text) > historyReadMsgChars {
 				text = string([]rune(text)[:historyReadMsgChars]) + " […message truncated]"
 			}
-			fmt.Fprintf(&b, "#%d %s %s\n%s\n\n", m.Seq, m.Role, historyStamp(m), text)
+			line := fmt.Sprintf("#%d %s %s\n%s\n\n", m.Seq, m.Role, historyStamp(m), text)
+			if used+len(line) > historyReadTotal {
+				break
+			}
+			used += len(line)
+			b.WriteString(line)
+			shown++
 		}
 		if shown == 0 {
 			return result(fmt.Sprintf("No readable messages in %s. Search with query to find real message numbers.", label), false)
@@ -142,6 +196,103 @@ func (s *Service) runConversationRead(
 	}
 
 	return result("conversation_read needs either query (to find earlier messages) or from_seq (to read them).", true)
+}
+
+// normalizeSearchQuery drops filler words that would otherwise force an exact
+// phrase match, keeping the original text when nothing meaningful is left.
+func normalizeSearchQuery(query string) string {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return ""
+	}
+	stop := map[string]bool{
+		"the": true, "we": true, "our": true, "that": true,
+		"from": true, "where": true, "left": true, "off": true,
+	}
+	fields := strings.Fields(q)
+	kept := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if stop[strings.ToLower(field)] {
+			continue
+		}
+		kept = append(kept, field)
+	}
+	if len(kept) == 0 {
+		return q
+	}
+	return strings.ToLower(strings.Join(kept, " "))
+}
+
+func conversationSearchLine(m Storage.Message, terms []string, first string) string {
+	text := strings.TrimSpace(m.Text)
+	if text != "" && containsAnyTerm(text, terms) {
+		return fmt.Sprintf("#%d %s %s: %s\n", m.Seq, m.Role, historyStamp(m), snippetAround(text, first, historySnippetChars))
+	}
+	if preview := blockMatchPreview(m, historySnippetChars); preview != "" {
+		return fmt.Sprintf("#%d %s %s: [tool output] %s\n", m.Seq, m.Role, historyStamp(m), preview)
+	}
+	if text != "" {
+		return fmt.Sprintf("#%d %s %s: %s\n", m.Seq, m.Role, historyStamp(m), snippetAround(text, first, historySnippetChars))
+	}
+	return ""
+}
+
+func containsAnyTerm(text string, terms []string) bool {
+	hay := strings.ToLower(text)
+	for _, term := range terms {
+		if strings.Contains(hay, strings.ToLower(term)) {
+			return true
+		}
+	}
+	return false
+}
+
+// blockMatchPreview renders the first non-empty block of a row as a short,
+// human-readable preview. It never emits raw tool JSON.
+func blockMatchPreview(m Storage.Message, max int) string {
+	for _, block := range m.Blocks() {
+		switch block.Type {
+		case Protocol.BlockToolResult:
+			if text := strings.TrimSpace(block.Text); text != "" {
+				return truncateSummaryRunes(strings.Join(strings.Fields(text), " "), max)
+			}
+		case Protocol.BlockText:
+			if text := strings.TrimSpace(block.Text); text != "" {
+				return truncateSummaryRunes(strings.Join(strings.Fields(text), " "), max)
+			}
+		case Protocol.BlockToolUse:
+			if block.ToolCall != nil && block.ToolCall.Name != "" {
+				return "[tool use] " + block.ToolCall.Name
+			}
+		}
+	}
+	return ""
+}
+
+// readMessagePreview shows a row's text, or a compact block preview when the
+// row only carries tool round-trip data.
+func readMessagePreview(m Storage.Message) string {
+	if text := strings.TrimSpace(m.Text); text != "" {
+		return text
+	}
+	var parts []string
+	for _, block := range m.Blocks() {
+		switch block.Type {
+		case Protocol.BlockText:
+			if text := strings.TrimSpace(block.Text); text != "" {
+				parts = append(parts, text)
+			}
+		case Protocol.BlockToolResult:
+			if text := strings.TrimSpace(block.Text); text != "" {
+				parts = append(parts, "[tool result] "+truncateSummaryRunes(strings.Join(strings.Fields(text), " "), 300))
+			}
+		case Protocol.BlockToolUse:
+			if block.ToolCall != nil && block.ToolCall.Name != "" {
+				parts = append(parts, "[tool use] "+block.ToolCall.Name)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func historyStamp(m Storage.Message) string {

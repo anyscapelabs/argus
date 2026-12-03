@@ -402,7 +402,7 @@ func (s *Service) liveToolCatalog(agentID string, scheduledFire, allowMemoryMuta
 		if scheduledFire && (def.Name == scheduleReminderToolDef.Name || def.Name == createRoutineToolDef.Name) {
 			continue
 		}
-		if (!allowMemoryMutation && (def.Name == rememberToolDef.Name || def.Name == forgetToolDef.Name)) ||
+		if (!allowMemoryMutation && (def.Name == rememberToolDef.Name || def.Name == forgetToolDef.Name || def.Name == reflectToolDef.Name)) ||
 			(scheduledFire && def.Name == askUserToolDef.Name) {
 			continue
 		}

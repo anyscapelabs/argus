@@ -24,6 +24,7 @@ import (
 	servicecode "github.com/anyscapelabs/argus/Services/Code"
 	serviceinbox "github.com/anyscapelabs/argus/Services/Inbox"
 	serviceintegrations "github.com/anyscapelabs/argus/Services/Integrations"
+	"github.com/anyscapelabs/argus/Services/Learning"
 	servicemcp "github.com/anyscapelabs/argus/Services/MCP"
 	servicemcpconnect "github.com/anyscapelabs/argus/Services/MCPConnect"
 	servicemodels "github.com/anyscapelabs/argus/Services/Models"
@@ -289,6 +290,10 @@ func main() {
 		application.Get().Event.Emit(name, data)
 		lifecycle.handleEvent(name)
 	})
+
+	learningCtx, learningCancel := context.WithCancel(context.Background())
+	Learning.Start(learningCtx, core.DB)
+	defer learningCancel()
 
 	skillsCtx, skillsCancel := context.WithCancel(context.Background())
 	skills.Start(skillsCtx)

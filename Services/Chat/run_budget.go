@@ -15,6 +15,11 @@ const (
 	// compactMinResultChars: a tool result shorter than this is not worth
 	// replacing with a placeholder.
 	compactMinResultChars = 600
+	// compactAssistantTextChars: assistant text longer than this in an older
+	// message is truncated to compactAssistantKeepChars so a wall of prose in
+	// a long run does not crowd out the actual work.
+	compactAssistantTextChars = 2000
+	compactAssistantKeepChars = 600
 	// stuckRoundLimit is how many consecutive rounds may issue the exact same
 	// tool calls before the run is stopped as looping. Eight is deliberately
 	// generous: an unattended agent polling a long build is legitimate, a
@@ -88,6 +93,15 @@ func compactRunMessages(msgs []Protocol.Message, budget int64) int {
 		switch msgs[i].Role {
 		case Protocol.RoleAssistant:
 			msgs[i] = redactPersistedToolInputs(msgs[i])
+			// Long assistant prose from earlier rounds is context, not the
+			// current reply: keep its opening so the model still sees what it
+			// claimed, and drop the tail. Tool blocks are untouched.
+			for j, b := range msgs[i].Blocks {
+				if b.Type != Protocol.BlockText || len(b.Text) <= compactAssistantTextChars {
+					continue
+				}
+				msgs[i].Blocks[j].Text = elideAssistantText(b.Text)
+			}
 		case Protocol.RoleUser:
 			var cloned []Protocol.Block
 			for j, b := range msgs[i].Blocks {
@@ -109,6 +123,16 @@ func compactRunMessages(msgs []Protocol.Message, budget int64) int {
 		}
 	}
 	return shrunk
+}
+
+// elideAssistantText keeps the opening of an older assistant message and marks
+// the tail as elided. Rune-safe so a multibyte boundary never splits.
+func elideAssistantText(text string) string {
+	rs := []rune(text)
+	if len(rs) > compactAssistantKeepChars {
+		rs = rs[:compactAssistantKeepChars]
+	}
+	return string(rs) + "\n…[earlier assistant message elided]"
 }
 
 // callSignature fingerprints the tool calls of one round so the loop can tell

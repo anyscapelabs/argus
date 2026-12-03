@@ -79,3 +79,20 @@ var recallMemoriesToolDef = Protocol.ToolDef{
 		}
 	}`),
 }
+
+var reflectToolDef = Protocol.ToolDef{
+	Name: "reflect",
+	Description: "Save a reusable playbook note after a task that took several steps or a tricky recovery. " +
+		"Free, no approval, agent-only. Use it when a situation, approach and outcome are likely to recur; " +
+		"do not use it for user preferences (use remember) or one-off facts. This is how you learn from a win.",
+	Schema: json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"situation": {"type": "string", "description": "What kind of request or obstacle this was"},
+			"approach": {"type": "string", "description": "What actually worked"},
+			"outcome": {"type": "string", "description": "What happened"},
+			"rule": {"type": "string", "description": "One short reusable rule for next time"}
+		},
+		"required": ["situation", "approach", "outcome", "rule"]
+	}`),
+}

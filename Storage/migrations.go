@@ -45,7 +45,9 @@ func (db *DB) migrate() error {
 		migration25,
 		migration26,
 		migration27,
+		migration28,
 		migration29,
+		migration30,
 	}
 
 	for i := version; i < len(migrations); i++ {
@@ -57,6 +59,32 @@ func (db *DB) migrate() error {
 		}
 	}
 	return nil
+}
+
+// migration30 adds the rolling conversation summary: one compact, durable
+// memory per (agent, thread) that covers every message up to covered_seq. It
+// lets a long chat keep context while replaying only a recent token window.
+func migration30(db *DB) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS conversation_summaries (
+			agent_id TEXT NOT NULL,
+			thread_id TEXT NOT NULL DEFAULT '',
+			covered_seq INTEGER NOT NULL,
+			text TEXT NOT NULL,
+			tokens INTEGER NOT NULL DEFAULT 0,
+			updated_at INTEGER NOT NULL,
+			PRIMARY KEY (agent_id, thread_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversation_summaries_agent ON conversation_summaries(agent_id)`,
+	}
+	return db.WithTx(func(tx *sql.Tx) error {
+		for _, q := range statements {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func migration1(db *DB) error {

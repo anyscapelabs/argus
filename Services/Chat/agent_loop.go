@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/anyscapelabs/argus/Models"
 	"github.com/anyscapelabs/argus/Protocol"
 	"github.com/anyscapelabs/argus/Router"
+	"github.com/anyscapelabs/argus/Services/Learning"
 	"github.com/anyscapelabs/argus/Services/MCP"
 	"github.com/anyscapelabs/argus/Services/Memory"
 	"github.com/anyscapelabs/argus/Services/Shared"
@@ -40,6 +42,11 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 	// failedToolCalls tracks inner tool errors in this run so a subsequent
 	// successful retry can automatically record a compact recovery lesson.
 	failedToolCalls := map[string]string{}
+	// Self-healing counters: how many times a tool failed in this run, the
+	// first error, and whether the next round should be steered away from it.
+	toolFailCount := map[string]int{}
+	toolFirstErr := map[string]string{}
+	healPending := map[string]bool{}
 
 	// A long unattended run keeps every round in req.Messages. The budget lets
 	// the loop elide old tool output instead of dying on a context error, which
@@ -146,18 +153,31 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 			if !block.IsError && (innerName == writeArtifactToolDef.Name || innerName == createSlidesToolDef.Name) {
 				wroteArtifact = true
 			}
-			if innerName != "" && strings.Contains(innerName, "__") {
-				if block.IsError {
-					failedToolCalls[innerName] = block.Text
-				} else if prevErr, hadErr := failedToolCalls[innerName]; hadErr {
-					delete(failedToolCalls, innerName)
-					if s.Core != nil && s.Core.DB != nil {
-						serverID := ""
-						if target, err := ResolveAgentMCPTool(s.Core.DB.SQL(), agentID, innerName); err == nil {
-							serverID = target.ServerID
-						}
-						Memory.RecordToolLesson(s.Core.DB, agentID, serverID, innerName, prevErr, call.Input)
+			// Learn from every failed tool, not just connector tools: the
+			// responsibility follow-up failure was a built-in tool validation
+			// error, and the same bad call shape must not recur next run.
+			lessonName := strings.TrimSpace(innerName)
+			if lessonName == "" {
+				lessonName = call.Name
+			}
+			if block.IsError {
+				failedToolCalls[lessonName] = block.Text
+				if toolFailCount[lessonName] == 0 {
+					toolFirstErr[lessonName] = block.Text
+				}
+				toolFailCount[lessonName]++
+				healPending[lessonName] = true
+			} else if prevErr, hadErr := failedToolCalls[lessonName]; hadErr {
+				delete(failedToolCalls, lessonName)
+				// A retry that changed the call shape and worked is a recovery
+				// worth starting the next run from.
+				Learning.RecordRecovery(s.Core.DB, agentID, lessonName, prevErr, "retrying with different arguments or a different tool succeeded")
+				if s.Core != nil && s.Core.DB != nil {
+					serverID := ""
+					if target, err := ResolveAgentMCPTool(s.Core.DB.SQL(), agentID, lessonName); err == nil {
+						serverID = target.ServerID
 					}
+					Memory.RecordToolLesson(s.Core.DB, agentID, serverID, lessonName, prevErr, call.Input)
 				}
 			}
 			if block.IsError && isQuotaRateLimitError(block.Text) {
@@ -174,6 +194,24 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 		}
 		if len(roundResults) > 0 {
 			req.Messages = append(req.Messages, Protocol.Message{Role: Protocol.RoleUser, Blocks: roundResults})
+			// A failing tool gets one honest retry; from the second failure the
+			// model is told, in-band, to change approach instead of resending the
+			// same call. This is the self-healing steer, and it costs no extra
+			// model request.
+			if len(healPending) > 0 {
+				var steers []string
+				for name := range healPending {
+					errText := clipError(toolFirstErr[name])
+					if toolFailCount[name] >= 2 {
+						steers = append(steers, fmt.Sprintf("%s has failed %d times (last error: %s). Do not send the same call again: use a different tool or different arguments, or ask the user if there is no alternative.", name, toolFailCount[name], errText))
+					} else {
+						steers = append(steers, fmt.Sprintf("%s failed: %s. On the next attempt, change the arguments instead of resending the same call.", name, errText))
+					}
+				}
+				sort.Strings(steers)
+				req.Messages = append(req.Messages, Protocol.Message{Role: Protocol.RoleUser, Blocks: []Protocol.Block{{Type: Protocol.BlockText, Text: strings.Join(steers, "\n")}}})
+				healPending = map[string]bool{}
+			}
 			persisted := redactPersistedToolInputs(result.Message)
 			if wroteArtifact {
 				persisted.Blocks, _ = s.withoutArtifactEcho(agentID, mr.StartedAt, persisted.Blocks, "round")
@@ -373,6 +411,24 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 		log.Printf("chat: could not finalize model request %s: %v", finalMR.ID, err)
 	}
 
+	// Self-learning: a run that stalled teaches the next one. This is derived
+	// from metrics already collected, so it adds no model call or user-visible
+	// step.
+	outcomeStatus := reqStatus
+	if stopReason != "" {
+		outcomeStatus = "stopped_" + stopReason
+	}
+	failing := make([]string, 0, len(failedToolCalls))
+	for name := range failedToolCalls {
+		failing = append(failing, name)
+	}
+	Learning.RecordOutcome(s.Core.DB, Storage.AgentRunMetric{
+		RunID: runID, AgentID: agentID, ThreadID: envelopeThreadID(envelope),
+		Rounds: rounds, InputTokens: int(total.InputTokens), OutputTokens: int(total.OutputTokens),
+		ToolCalls: toolCallCount, DurationMs: time.Since(time.UnixMilli(mr.StartedAt)).Milliseconds(),
+		Status: outcomeStatus, FailingTools: strings.Join(failing, ","),
+	})
+
 	if envelope != nil && envelope.Delegated != nil {
 		delegationStatus := "completed"
 		report := text
@@ -396,10 +452,15 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 	delete(s.cancels, runID)
 	s.mu.Unlock()
 
-	if saveErr==nil && msgStatus=="complete" && strings.TrimSpace(text)!="" {
-		category:=Shared.ReplyArrival;if Shared.IsScheduledFire(ctx){category=Shared.TaskArrival}
-		s.Core.MessageReceived(agentID,assistantID,category,false)
-	}else{s.Core.EmitEvent(Shared.EventChatMessage,map[string]any{"agent_id":agentID,"message_id":assistantID})}
+	if saveErr == nil && msgStatus == "complete" && strings.TrimSpace(text) != "" {
+		category := Shared.ReplyArrival
+		if Shared.IsScheduledFire(ctx) {
+			category = Shared.TaskArrival
+		}
+		s.Core.MessageReceived(agentID, assistantID, category, false)
+	} else {
+		s.Core.EmitEvent(Shared.EventChatMessage, map[string]any{"agent_id": agentID, "message_id": assistantID})
+	}
 	s.Core.EmitEvent(Shared.EventChatRunFinished, map[string]any{"agent_id": agentID, "run_id": runID, "status": reqStatus})
 	s.runFinished(RunOutcome{
 		RunID:              runID,
@@ -408,6 +469,13 @@ func (s *Service) runTurn(runID string, ctx context.Context, cancel context.Canc
 		Status:             reqStatus,
 	})
 	s.WakeAgent(agentID)
+}
+
+func envelopeThreadID(envelope *runEnvelope) string {
+	if envelope != nil {
+		return envelope.ThreadID
+	}
+	return ""
 }
 
 // persistRound writes one completed tool round-trip to the chat: the
@@ -795,6 +863,7 @@ func RunAgentLoop(ctx context.Context, db *sql.DB, cfg LoopConfig) (ModelRespons
 	var usageIn, usageOut, toolCalls int
 	var rounds int
 	var noProgressRounds int
+	failedToolSet := map[string]bool{}
 	var quotaBlocked bool
 	quotaHits := map[string]int{}
 	stopStatus := ""
@@ -829,13 +898,13 @@ loop:
 				stopStatus = "stopped_budget"
 				break
 			}
-			recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, "failed")
+			recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, "failed", joinedFailedTools(failedToolSet))
 			finish("failed")
 			return resp, err
 		}
 
 		if len(resp.ToolCalls) == 0 {
-			recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, "completed")
+			recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, "completed", joinedFailedTools(failedToolSet))
 			finish("completed")
 			return resp, nil
 		}
@@ -863,6 +932,7 @@ loop:
 				break loop
 			}
 			if err != nil {
+				failedToolSet[call.Name] = true
 				text = "Tool error: " + err.Error()
 				if isQuotaRateLimitError(text) {
 					// Same rule as the interactive loop: one retry, then
@@ -911,18 +981,36 @@ loop:
 	} else if guard.Stuck() {
 		status = "stopped_repeating"
 	}
-	recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, status)
+	recordLoopMetric(db, cfg, started, rounds, usageIn, usageOut, toolCalls, status, joinedFailedTools(failedToolSet))
 	finish(status)
 	return ModelResponse{}, nil
 }
 
+// clipError keeps an in-band steer to one readable line.
+func clipError(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 240 {
+		return s[:240] + "…"
+	}
+	return s
+}
+
+func joinedFailedTools(set map[string]bool) string {
+	names := make([]string, 0, len(set))
+	for name := range set {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
+}
+
 // recordLoopMetric persists one unattended run's metrics, ignoring failure:
 // metrics are observability, not correctness.
-func recordLoopMetric(db *sql.DB, cfg LoopConfig, started time.Time, rounds, in, out, calls int, status string) {
+func recordLoopMetric(db *sql.DB, cfg LoopConfig, started time.Time, rounds, in, out, calls int, status, failingTools string) {
 	if db == nil {
 		return
 	}
-	_ = Storage.RecordAgentRunMetric(db, Storage.AgentRunMetric{
+	Learning.RecordOutcomeSQL(db, Storage.AgentRunMetric{
 		RunID:        "run_" + uuid.NewString(),
 		AgentID:      cfg.AgentID,
 		ThreadID:     cfg.ThreadID,
@@ -932,5 +1020,6 @@ func recordLoopMetric(db *sql.DB, cfg LoopConfig, started time.Time, rounds, in,
 		ToolCalls:    calls,
 		DurationMs:   time.Since(started).Milliseconds(),
 		Status:       status,
+		FailingTools: failingTools,
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/anyscapelabs/argus/Models"
 	"github.com/anyscapelabs/argus/Protocol"
 	"github.com/anyscapelabs/argus/Router"
+	"github.com/anyscapelabs/argus/Services/Learning"
 	"github.com/anyscapelabs/argus/Services/Location"
 	"github.com/anyscapelabs/argus/Services/Memory"
 	"github.com/anyscapelabs/argus/Services/Shared"
@@ -246,11 +247,16 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	// Only a short recent window is replayed; anything older is reached through
 	// conversation_read. Every model the router allows can call tools, so there
 	// is no long-replay fallback.
+	summaryThreadID := envelopeThreadID(envelope)
+	summary, hasSummary := s.loadSummary(agentID, summaryThreadID)
 	memorySelection, merr := Memory.Select(s.Core.DB, agentID, text, 500, 8, false)
 	if merr != nil {
 		log.Printf("chat: memory selection failed: %v", merr)
 	}
 	historyBudget := s.historyBudgetTokens(modelRef, providerID, modelID) - int64(memorySelection.EstimatedTokens)
+	if hasSummary {
+		historyBudget -= int64(summary.Tokens)
+	}
 	if historyBudget < 1000 {
 		historyBudget = 1000
 	}
@@ -334,6 +340,15 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 			sysPrompt += lessons
 		}
 	}
+	// Failure-derived lessons from earlier runs. Kept separate from tool
+	// schema lessons because a stalled run teaches a strategy, not an argument
+	// shape. Both are capped, so a busy agent does not pay for a long history.
+	if guardrails := Learning.GuardrailsPrompt(s.Core.DB, agentID, 6); guardrails != "" {
+		sysPrompt += guardrails
+	}
+	if recoveries := Learning.RecoveriesPrompt(s.Core.DB, agentID, 5); recoveries != "" {
+		sysPrompt += recoveries
+	}
 	if loc := Location.Current(sCtx(), s.Core.DB); loc.Timezone != "" {
 		sysPrompt += loc.Prompt()
 	}
@@ -348,6 +363,13 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	}
 	if skillsBlock := s.skillsPromptBlock(agentID, withTools); skillsBlock != "" {
 		sysPrompt += skillsBlock
+	}
+	// Durable memory of messages older than the replayed window. It predates
+	// every replayed turn below, so the model must not treat it as a new
+	// instruction.
+	if hasSummary && strings.TrimSpace(summary.Text) != "" {
+		sysPrompt += "\n\n## Earlier in this conversation\n" + summary.Text + "\n" +
+			"This summary predates the replayed turns below.\n"
 	}
 	req.System = sysPrompt
 	log.Printf("chat: history messages=%d system_tokens≈%d tools=%d", len(history), s.historySystemTokens(&req), len(req.Tools))
@@ -437,6 +459,8 @@ func (s *Service) send(agentID, text string, attachmentIDs []string, unattended 
 	s.Core.EmitEvent(Shared.EventChatMessage, map[string]any{"agent_id": agentID, "message_id": userID})
 	s.Core.EmitEvent(Shared.EventChatMessage, map[string]any{"agent_id": agentID, "message_id": assistantID})
 
+	s.kickSummary(agentID, summaryThreadID, userSeq)
+
 	return started
 }
 
@@ -445,6 +469,14 @@ func (s *Service) IsBusy(agentID string) bool {
 	defer s.mu.Unlock()
 	_, busy := s.agentRun[agentID]
 	return busy
+}
+
+// AnyBusy reports whether any agent is in a model run right now. Background
+// maintenance (the self-updater) uses it to avoid restarting under a live turn.
+func (s *Service) AnyBusy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.agentRun) > 0
 }
 
 // WakeAgent materializes one queued mailbox item through the normal send path.

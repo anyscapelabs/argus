@@ -38,6 +38,7 @@ var toolRunners = map[string]toolRunner{
 	"remember":               runRememberTool,
 	"forget":                 runForgetTool,
 	"recall_memories":        runRecallMemoriesTool,
+	"reflect":                runReflectTool,
 	"schedule_reminder":      runScheduleReminderTool,
 	"create_routine":         runCreateRoutineTool,
 	"list_scheduled":         runListScheduledTool,
